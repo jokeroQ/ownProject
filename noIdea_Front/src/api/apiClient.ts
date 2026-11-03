@@ -2,6 +2,12 @@
 
 import axios from 'axios';
 import { configureAuth } from '@/utils/auth';
+import { configureRequestErrors } from './interceptors';
+import {
+  rememberExpiredSession,
+  reportRequestError,
+  restoreExpiredSessionNotice,
+} from '@/utils/requestErrorDialog';
 
 // 创建 Axios 实例
 const apiClient = axios.create({
@@ -11,6 +17,11 @@ const apiClient = axios.create({
     'Content-Type': 'application/json',
   },
 });
-configureAuth(apiClient);
+configureRequestErrors(apiClient, reportRequestError);
+configureAuth(apiClient, () => {
+  if (window.location.pathname === '/') reportRequestError('登录已失效，请重新登录。');
+  else rememberExpiredSession();
+});
+restoreExpiredSessionNotice();
 
 export default apiClient;

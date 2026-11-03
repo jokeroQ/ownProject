@@ -11,18 +11,8 @@ export const apiRequest = async <T>(
   data: unknown = {},
   params: unknown = {},
 ): Promise<ApiResponse<T>> => {
-  try {
-    const response: AxiosResponse<ApiResponse<T>> = await apiClient({
-      method,
-      url,
-      data,
-      params,
-    });
-    return response.data;
-  } catch (error) {
-    console.error(`${method.toUpperCase()} 请求失败: `, error);
-    throw error;
-  }
+  const response: AxiosResponse<ApiResponse<T>> = await apiClient({ method, url, data, params });
+  return response.data;
 };
 
 // 封装具体请求函数

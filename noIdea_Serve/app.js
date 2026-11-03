@@ -15,6 +15,8 @@ app.use('/api/theme', requireAuth, require('./routes/themeRoutes'));
 app.use('/api/dinner', requireAuth, require('./routes/dinnerRoutes'));
 app.use('/api/todos', requireAuth, require('./routes/todoRoutes'));
 app.use('/api/reports', requireAuth, require('./routes/reportRoutes'));
+app.use('/api/questions', requireAuth, require('./routes/questionRoutes'));
+app.use('/api/translation', requireAuth, require('./routes/translationRoutes'));
 app.use('/api/series', requireAuth, require('./routes/seriesRoutes'));
 app.use('/api/flowchart', requireAuth, require('./routes/flowchartRoutes'));
 app.use('/api/chat', requireAuth, require('./routes/chatRoutes'));

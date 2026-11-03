@@ -57,7 +57,11 @@ module.exports = async ({ page, api, artifacts }) => {
   await UserTodo.destroy({ where: { user_id: cara.id } });
   console.log('PASS: 筛选前后数量、分页无重复、重要/日期排序及仅清理当前账号的已完成事项');
 
-  await page.reload();
+  // Warm the lazy page before checking its bookmark navigation with a cold Vite cache.
+  const homeUrl = page.url();
+  await page.goto(new URL('/todos', homeUrl).href);
+  await page.getByText('清单还是空的', { exact: true }).waitFor();
+  await page.goto(homeUrl);
   await page.locator(`[data-category="${category.id}"]`).click();
   await page.locator('main.el-main').evaluate(node => new Promise(resolve => {
     let previous = node.scrollTop, stable = 0;
@@ -96,7 +100,10 @@ module.exports = async ({ page, api, artifacts }) => {
   await dialog.waitFor({ state: 'hidden' });
   await page.getByRole('checkbox', { name: '完成待办：整理书桌和书架', exact: true }).waitFor();
   await page.reload();
-  await page.getByText('先收好资料，再留一点空白。', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '查看备注：整理书桌和书架', exact: true }).click();
+  const notesDialog = page.getByRole('dialog', { name: '待办备注', exact: true });
+  assert.equal(await notesDialog.getByRole('textbox', { name: '完整待办备注' }).inputValue(), '先收好资料，再留一点空白。');
+  await notesDialog.getByRole('button', { name: '取消', exact: true }).click(); await notesDialog.waitFor({ state: 'hidden' });
   assert.ok((await request('GET', '/todos')).body.data.items[0].important);
   assert.equal((await request('GET', '/todos')).body.data.items[0].dueDate, '2026-10-30');
   await page.getByRole('checkbox', { name: '完成待办：整理书桌和书架', exact: true }).click();
@@ -113,12 +120,42 @@ module.exports = async ({ page, api, artifacts }) => {
   await page.getByRole('textbox', { name: '搜索待办' }).press('Enter');
   await page.getByRole('checkbox', { name: '完成待办：整理书桌和书架', exact: true }).waitFor();
   console.log('PASS: 首页入口、Enter快速添加、备注日期/优先标记编辑、刷新保存、完成与恢复及关键词搜索');
+  const paginationRows = await UserTodo.bulkCreate(Array.from({ length: 62 }, (_, index) => ({ user_id: cara.id, title: `表格翻页测试${index}`, notes: '', recurrence: 'none' })));
+  const tableRows = page.getByRole('table', { name: '待办列表', exact: true }).locator('tbody tr');
+  await page.getByRole('textbox', { name: '搜索待办' }).fill('表格翻页测试');
+  await page.getByRole('textbox', { name: '搜索待办' }).press('Enter'); await settle(); assert.equal(await tableRows.count(), 30);
+  assert.ok(await page.getByRole('button', { name: '待办上一页', exact: true }).isDisabled());
+  const tableScroll = page.locator('.todo-results .app-table-scroll');
+  await tableScroll.evaluate(node => { node.scrollTop = 500; });
+  assert.ok(await tableScroll.evaluate(node => node.scrollTop > 100));
+  await page.getByRole('button', { name: '待办下一页', exact: true }).click(); await page.waitForURL(url => url.searchParams.get('page') === '2'); await settle(); assert.equal(await tableRows.count(), 30);
+  assert.equal(await tableScroll.evaluate(node => node.scrollTop), 0, '翻页到另一整页时应回到表格顶部');
+  await tableScroll.evaluate(node => { node.scrollTop = 250; });
+  const savedScroll = await tableScroll.evaluate(node => node.scrollTop);
+  await page.getByRole('button', { name: '刷新清单', exact: true }).click(); await settle();
+  assert.equal(await tableScroll.evaluate(node => node.scrollTop), savedScroll, '刷新同一页应保持阅读位置');
+  await page.getByRole('button', { name: '待办下一页', exact: true }).click(); await page.waitForURL(url => url.searchParams.get('page') === '3'); await settle(); assert.equal(await tableRows.count(), 2);
+  assert.ok(await page.getByRole('button', { name: '待办下一页', exact: true }).isDisabled());
+  await page.reload(); await tableRows.first().waitFor(); await settle(); assert.equal(await tableRows.count(), 2);
+  for (let index = 0; index < 2; index++) {
+    await tableRows.first().getByRole('button', { name: /^删除：/ }).click();
+    await page.getByRole('dialog', { name: '删除待办', exact: true }).getByRole('button', { name: '删除', exact: true }).click(); await settle();
+  }
+  await page.waitForURL(url => url.searchParams.get('page') === '2'); assert.equal(await tableRows.count(), 30);
+  await UserTodo.destroy({ where: { id: paginationRows.map(row => row.id) } });
+  await page.getByRole('textbox', { name: '搜索待办' }).fill(''); await page.getByRole('textbox', { name: '搜索待办' }).press('Enter'); await settle(); assert.equal(await tableRows.count(), 1);
+  const longNotes = '完整备注，换行及<script>只展示文字</script>。\n'.repeat(35);
+  const currentTodo = (await request('GET', '/todos')).body.data.items[0]; await request('PATCH', `/todos/${currentTodo.id}`, { notes: longNotes });
+  await page.getByRole('button', { name: '刷新清单', exact: true }).click(); await settle();
+  await page.getByRole('button', { name: '编辑：整理书桌和书架', exact: true }).click(); assert.equal(await dialog.getByRole('textbox', { name: '待办备注' }).inputValue(), longNotes.trim()); await dialog.getByRole('button', { name: '取消', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
+  console.log('PASS: 待办表格后端分页、末页边界、刷新保留页码、删除末页自动回退、筛选重置及完整备注编辑');
   const capture = async name => { if (artifacts) { fs.mkdirSync(artifacts, { recursive: true }); await page.screenshot({ path: path.join(artifacts, name + '.png') }); } };
   for (const mode of ['light', 'dark']) {
     await page.evaluate(async mode => { const theme = await import('/src/utils/theme.ts'); theme.applyTheme({ ...theme.themeState.settings, mode }); }, mode);
     for (const [width, height] of [[1280, 900], [390, 844], [320, 568], [844, 390]]) {
       await page.setViewportSize({ width, height });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.quick-add, .todo-tools, .todo-panel')].every(node => node.getBoundingClientRect().right <= innerWidth + 1)), `Todo fits ${mode} ${width}`);
+      await require('./table-layout.cjs')(page, '待办列表');
       await capture(`todo-${mode}-${width}`);
     }
   }
@@ -141,6 +178,7 @@ module.exports = async ({ page, api, artifacts }) => {
   await page.route(failedRoute, route => route.request().method() === 'PATCH' ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ status: 500, message: '测试保存失败' }) }) : route.fallback());
   await page.getByRole('checkbox', { name: '完成待办：整理书桌和书架', exact: true }).click();
   await page.getByText('测试保存失败', { exact: true }).waitFor();
+  await page.getByRole('dialog', { name: '请求失败', exact: true }).getByRole('button', { name: '知道了', exact: true }).click();
   assert.equal(await page.getByRole('checkbox', { name: '完成待办：整理书桌和书架', exact: true }).getAttribute('aria-checked'), 'false');
   await page.unroute(failedRoute);
   await page.getByRole('button', { name: '删除：整理书桌和书架', exact: true }).click();

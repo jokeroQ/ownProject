@@ -69,6 +69,7 @@ module.exports = async ({ page, api, artifacts }) => {
   await page.route(failingRoute, route => route.request().method() === 'PUT' ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: '测试保存失败' }) }) : route.continue());
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await page.getByText('测试保存失败', { exact: true }).waitFor();
+  await page.getByRole('dialog', { name: '请求失败', exact: true }).getByRole('button', { name: '知道了', exact: true }).click();
   assert.equal(await editor.getByRole('textbox', { name: '后续计划', exact: true }).inputValue(), '修订后的计划');
   await page.unroute(failingRoute);
   await editor.getByRole('button', { name: '保存', exact: true }).click();
@@ -79,6 +80,7 @@ module.exports = async ({ page, api, artifacts }) => {
   await editor.getByRole('textbox', { name: '完成工作', exact: true }).fill('重复日期的内容');
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await page.getByText('这个日期已有同类型报告，请编辑已有记录', { exact: true }).waitFor();
+  await page.getByRole('dialog', { name: '请求失败', exact: true }).getByRole('button', { name: '知道了', exact: true }).click();
   assert.equal(await editor.getByRole('textbox', { name: '完成工作', exact: true }).inputValue(), '重复日期的内容');
   await editor.getByRole('button', { name: '取消', exact: true }).click();
   await discard.getByRole('button', { name: '放弃修改', exact: true }).click();
@@ -129,6 +131,7 @@ module.exports = async ({ page, api, artifacts }) => {
   await setDate(exportDialog, '导出结束日期', '2020-01-01');
   await exportDialog.getByRole('button', { name: '导出', exact: true }).click();
   await page.getByText('所选范围内没有可导出的报告', { exact: true }).waitFor();
+  await page.getByRole('dialog', { name: '请求失败', exact: true }).getByRole('button', { name: '知道了', exact: true }).click();
   assert.ok(await exportDialog.isVisible(), 'An empty export keeps its range available for correction');
   await exportDialog.getByRole('button', { name: '取消', exact: true }).click();
   await exportDialog.waitFor({ state: 'hidden' });
@@ -152,7 +155,26 @@ module.exports = async ({ page, api, artifacts }) => {
   await page.waitForURL(url => url.pathname === '/reports' && url.searchParams.get('page') === '2');
   await settle();
   assert.equal(await page.locator('.report-item').count(), 3, 'An out-of-range page goes directly to the final page');
-  await page.getByRole('button', { name: '报告上一页', exact: true }).click(); await settle();
+  for (let index = 0; index < 3; index++) {
+    await page.locator('.report-item').first().getByRole('button', { name: /^删除/ }).click();
+    await page.getByRole('dialog', { name: '删除报告', exact: true }).getByRole('button', { name: '删除', exact: true }).click(); await settle();
+  }
+  await page.waitForURL(url => !url.searchParams.has('page')); assert.equal(await page.locator('.report-item').count(), 20);
+  assert.ok(await page.getByRole('button', { name: '报告上一页', exact: true }).isDisabled());
+  assert.ok(await page.getByRole('button', { name: '报告下一页', exact: true }).isDisabled());
+  const fullReport = (await request('GET', '/reports')).body.data.items.find(item => item.startDate === '2026-09-22');
+  const longContent = {
+    type: 'daily', date: fullReport.startDate,
+    accomplishments: '工作进展：中文、多行与<script>纯文本</script>。\n'.repeat(40).trim(),
+    plans: '后续计划的完整内容。\n'.repeat(30).trim(),
+    blockers: '问题与备注的完整内容。\n'.repeat(30).trim(),
+  };
+  assert.equal((await request('PUT', `/reports/${fullReport.id}`, longContent)).status, 200);
+  await page.getByRole('button', { name: '刷新报告', exact: true }).click(); await settle();
+  await page.getByRole('button', { name: '查看2026-09-22日报完整内容', exact: true }).click();
+  editor = page.getByRole('dialog', { name: '编辑报告', exact: true });
+  for (const [label, field] of [['完成工作', 'accomplishments'], ['后续计划', 'plans'], ['问题备注', 'blockers']]) assert.equal(await editor.getByRole('textbox', { name: label, exact: true }).inputValue(), longContent[field]);
+  assert.equal(await editor.locator('script').count(), 0); await editor.getByRole('button', { name: '取消', exact: true }).click(); await editor.waitFor({ state: 'hidden' });
   const capture = async name => { if (artifacts) {
     await page.mouse.move(1, 1);
     await page.waitForFunction(() => [...document.querySelectorAll('.el-message')].every(node => getComputedStyle(node).display === 'none' || node.getBoundingClientRect().height === 0), undefined, { timeout: 7000 });
@@ -163,7 +185,8 @@ module.exports = async ({ page, api, artifacts }) => {
     for (const [width, height] of [[1280, 900], [390, 844], [320, 568], [844, 390]]) {
       await page.setViewportSize({ width, height });
       await page.locator('.report-page').evaluate(node => { node.scrollTop = 0; });
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.report-header, .report-date-filters, .report-item')].every(node => { const box = node.getBoundingClientRect(); return box.left >= -1 && box.right <= innerWidth + 1; })), `${mode} ${width} fits`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.report-header, .report-date-filters, .app-table-scroll')].every(node => { const box = node.getBoundingClientRect(); return box.left >= -1 && box.right <= innerWidth + 1; })), `${mode} ${width} fits`);
+      await require('./table-layout.cjs')(page, '报告列表');
       await capture(`reports-${mode}-${width}`);
       editor = await openNew();
       await page.waitForFunction(() => !document.querySelector('.dialog-fade-enter-active'));
@@ -183,13 +206,13 @@ module.exports = async ({ page, api, artifacts }) => {
   console.log('PASS: 分页、320/390/1280/横屏、深浅色、弹窗边界及同行表单');
 
   await page.setViewportSize({ width: 390, height: 844 });
-  const scroller = page.locator('.report-page');
+  const scroller = page.locator('.report-results .app-table-scroll');
   await scroller.evaluate(node => { node.scrollTop = 0; });
-  await page.mouse.move(250, 600); await page.mouse.wheel(0, 550);
-  await page.waitForFunction(() => document.querySelector('.report-page').scrollTop > 50);
+  await scroller.scrollIntoViewIfNeeded(); await scroller.hover(); await page.mouse.wheel(0, 550);
+  await page.waitForFunction(() => document.querySelector('.report-results .app-table-scroll').scrollTop > 50);
   assert.equal(await scroller.evaluate(node => getComputedStyle(node).scrollbarWidth), 'none');
   await scroller.focus(); await scroller.press('Home'); await scroller.press('PageDown');
-  await page.waitForFunction(() => document.querySelector('.report-page').scrollTop > 50);
+  await page.waitForFunction(() => document.querySelector('.report-results .app-table-scroll').scrollTop > 50);
   await scroller.evaluate(node => { node.scrollTop = 0; });
   editor = await openNew();
   const work = editor.getByRole('textbox', { name: '完成工作', exact: true });

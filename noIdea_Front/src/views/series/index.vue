@@ -432,7 +432,7 @@
     >
       <div v-if="selected" class="series-detail">
         <div class="detail-poster">
-          <SeriesPoster :src="selected.poster" :title="selected.title" />
+          <SeriesPoster :src="selected.poster" :title="selected.title" retryable eager />
         </div>
         <div class="detail-info">
           <span class="detail-source">{{ selected.sourceLabel }}</span>

@@ -204,7 +204,7 @@ async function main() {
         const longCategoryButton = page.locator(`[data-category="${longCategory.id}"]`);
         await reachable(longCategoryButton, 'long category navigation'); await longCategoryButton.click();
         await until(async () => new URL(page.url()).searchParams.get('category') === String(longCategory.id), 'Category navigation should preserve the selected ID');
-        await reachable(page.getByPlaceholder('请输入搜索内容'), 'home search');
+        await reachable(page.getByRole('combobox', { name: '搜索页面', exact: true }), 'home search');
         await reachable(page.getByRole('button', { name: '退出登录', exact: true }), 'logout action');
         const addCategory = await prefer(page, '[data-home-add-category]', page.locator('.btnGroup svg').first());
         await reachable(addCategory, 'add category action'); await addCategory.click();

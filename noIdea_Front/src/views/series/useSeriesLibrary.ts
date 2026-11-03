@@ -8,7 +8,7 @@ import {
   type SeriesLibraryState,
   type SeriesList,
 } from '@/api/series';
-import { getErrorMessage } from '@/utils/errors';
+import { getErrorMessage, showErrorMessage } from '@/utils/errors';
 
 export function useSeriesLibrary() {
   const states = ref<Record<string, SeriesLibraryState>>({});
@@ -80,7 +80,7 @@ export function useSeriesLibrary() {
                   : '已清除观看状态',
       );
     } catch (error) {
-      if (active) ElMessage.error(getErrorMessage(error, '片单保存失败，请重试'));
+      if (active) showErrorMessage(error, '片单保存失败，请重试');
     } finally {
       saving.value.delete(item.id);
     }

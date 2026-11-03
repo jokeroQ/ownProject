@@ -31,6 +31,8 @@ async function main() {
     await require('../migrations/user-data')(); await require('../migrations/themes')(); await require('../migrations/flowcharts')(); await require('../migrations/chat')();
     if (process.env.THEME_SETTINGS_FOCUS === 'visual-map') await require('../migrations/visual-map')();
     if (process.env.THEME_SETTINGS_FOCUS === 'workspace-features') await require('../migrations/workspace-features')();
+    if (process.env.QUESTION_BANK_TEST === '1') await require('../migrations/questions')();
+    if (process.env.TRANSLATION_TEST === '1') await require('../migrations/translation')();
     server = await require('../app').start();
     if (!server.listening) await new Promise(resolve => server.once('listening', resolve));
     const api = `http://127.0.0.1:${server.address().port}/api`;

@@ -1,6 +1,6 @@
 <template>
-  <div class="todo-page app-page">
-    <div class="todo-content app-page__content">
+  <div class="todo-page app-page app-page--contained">
+    <div class="todo-content app-page__content app-page__content--contained">
       <header class="todo-header app-page__header">
         <PageBackButton @click="goBack" />
         <div class="todo-heading app-page__heading">
@@ -17,27 +17,28 @@
         /></el-tooltip>
       </header>
 
-      <nav class="todo-recurrence app-tabs" aria-label="待办类型筛选">
-        <button
-          v-for="tab in recurrenceTabs"
-          :key="tab.value"
-          type="button"
-          :aria-pressed="query.recurrence === tab.value"
-          :disabled="adding || saving || clearing"
-          @click="chooseRecurrence(tab.value)"
-        >
-          {{ tab.label }}<span>{{ data?.recurrenceCounts[tab.value].all || 0 }}</span>
-        </button>
-      </nav>
-      <p class="todo-period-note">{{ recurrenceHint }}</p>
-      <section class="todo-overview" aria-label="待办概况">
-        <div>
-          <strong class="app-stat-value">{{ data?.counts.open ?? '—' }}</strong
-          ><span>件事，等你去完成</span>
-        </div>
-        <span v-if="data" class="progress-text"
-          >已完成 {{ data.counts.done }} / {{ data.counts.all }} 项</span
-        >
+      <section class="todo-summary" aria-label="待办分类与概况">
+        <nav class="todo-recurrence app-tabs" aria-label="待办类型筛选">
+          <button
+            v-for="tab in recurrenceTabs"
+            :key="tab.value"
+            type="button"
+            :aria-pressed="query.recurrence === tab.value"
+            :disabled="adding || saving || clearing"
+            @click="chooseRecurrence(tab.value)"
+          >
+            {{ tab.label }}<span>{{ data?.recurrenceCounts[tab.value].all || 0 }}</span>
+          </button>
+        </nav>
+        <section class="todo-overview" aria-label="待办概况">
+          <div>
+            <strong class="app-stat-value">{{ data?.counts.open ?? '—' }}</strong
+            ><span>件事，等你去完成</span>
+          </div>
+          <span v-if="data" class="progress-text"
+            >已完成 {{ data.counts.done }} / {{ data.counts.all }} 项</span
+          >
+        </section>
       </section>
       <form class="quick-add app-toolbar" aria-label="快速添加待办" @submit.prevent="submitAdd">
         <el-input
@@ -58,7 +59,7 @@
         >
       </form>
 
-      <section class="todo-panel app-panel" aria-label="待办事项">
+      <section class="todo-panel app-panel app-scroll-panel" aria-label="待办事项">
         <div class="todo-toolbar app-toolbar app-panel__toolbar">
           <nav class="todo-tabs app-tabs" aria-label="待办状态筛选">
             <button
@@ -109,83 +110,148 @@
           <el-icon><Warning /></el-icon><span>{{ error }}</span
           ><el-button text @click="load">重试</el-button>
         </div>
-        <div class="todo-results" :aria-busy="loading">
+        <div
+          class="todo-results app-scroll-panel__body app-scroll-panel__body--table"
+          :aria-busy="loading"
+        >
           <div v-if="loading && !data" class="todo-loading app-loading-state" role="status">
             <el-icon class="is-loading"><Loading /></el-icon>正在读取清单…
           </div>
-          <ul
+          <div
             v-else-if="data?.items.length"
-            class="todo-list"
-            :class="{ updating: loading }"
-            aria-label="待办列表"
+            class="app-table-viewport"
+            :class="{ 'app-table__loading': loading }"
           >
-            <li
-              v-for="item in data.items"
-              :key="item.id"
-              :data-todo-id="item.id"
-              :class="['todo-item', { completed: item.completed, busy: busy.has(item.id) }]"
+            <p id="todo-table-hint" class="app-table__hint">
+              左右滑动查看全部列，操作列固定在右侧。
+            </p>
+            <div
+              ref="tableViewport"
+              class="app-table-scroll"
+              tabindex="0"
+              role="region"
+              aria-label="待办表格滚动区域"
+              aria-describedby="todo-table-hint"
             >
-              <button
-                class="todo-check"
-                type="button"
-                role="checkbox"
-                :aria-checked="item.completed"
-                :aria-label="`${item.completed ? '恢复待办' : '完成待办'}：${item.title}`"
-                :disabled="busy.has(item.id) || loading || clearing"
-                @click="toggle(item)"
-              >
-                <el-icon v-if="item.completed"><Check /></el-icon>
-              </button>
-              <div class="todo-body">
-                <button
-                  type="button"
-                  class="todo-title"
-                  :disabled="busy.has(item.id) || loading"
-                  :aria-label="`编辑待办：${item.title}`"
-                  @click="openEditor(item)"
-                >
-                  {{ item.title }}
-                </button>
-                <p v-if="item.notes" class="todo-notes">{{ item.notes }}</p>
-                <div
-                  v-if="item.important || item.dueDate || item.recurrence !== 'none'"
-                  class="todo-meta"
-                >
-                  <span v-if="item.recurrence !== 'none'" class="recurrence-badge">
-                    <el-icon><Refresh /></el-icon
-                    >{{ item.recurrence === 'daily' ? '每日 · 今天' : '每周 · 本周' }}
-                  </span>
-                  <span v-if="item.important" class="important-badge"
-                    ><el-icon><Flag /></el-icon>优先处理</span
-                  ><span
-                    v-if="item.dueDate"
-                    :class="{
-                      overdue: isOverdue(item),
-                      today: item.dueDate === today && !item.completed,
-                    }"
-                    ><el-icon><Calendar /></el-icon>{{ dueText(item) }}</span
+              <table class="todo-list app-table" aria-label="待办列表">
+                <colgroup>
+                  <col style="width: 76px" />
+                  <col />
+                  <col style="width: 80px" />
+                  <col style="width: 112px" />
+                  <col style="width: 180px" />
+                  <col style="width: 112px" />
+                  <col style="width: 100px" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">完成</th>
+                    <th scope="col">事项</th>
+                    <th scope="col">备注</th>
+                    <th scope="col">类型</th>
+                    <th scope="col">计划日期</th>
+                    <th scope="col">优先级</th>
+                    <th scope="col" class="app-table__actions">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="item in data.items"
+                    :key="item.id"
+                    :data-todo-id="item.id"
+                    :class="['todo-item', { completed: item.completed, busy: busy.has(item.id) }]"
                   >
-                </div>
-              </div>
-              <div class="todo-actions">
-                <el-tooltip content="编辑" :trigger-keys="[]"
-                  ><el-button
-                    class="app-icon-button todo-icon"
-                    :icon="Edit"
-                    :aria-label="`编辑：${item.title}`"
-                    :disabled="busy.has(item.id) || loading"
-                    @click="openEditor(item)" /></el-tooltip
-                ><el-tooltip content="删除" :trigger-keys="[]"
-                  ><el-button
-                    class="app-icon-button todo-icon delete-icon"
-                    :icon="Delete"
-                    :aria-label="`删除：${item.title}`"
-                    :disabled="busy.has(item.id) || loading || clearing"
-                    @click="remove(item)"
-                /></el-tooltip>
-              </div>
-            </li>
-          </ul>
+                    <td>
+                      <el-tooltip
+                        :content="item.completed ? '恢复待办' : '标记完成'"
+                        :trigger-keys="[]"
+                        ><button
+                          class="todo-check"
+                          type="button"
+                          role="checkbox"
+                          :aria-checked="item.completed"
+                          :aria-label="`${item.completed ? '恢复待办' : '完成待办'}：${item.title}`"
+                          :disabled="busy.has(item.id) || loading || clearing"
+                          @click="toggle(item)"
+                        >
+                          <el-icon v-if="item.completed"><Check /></el-icon></button
+                      ></el-tooltip>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        class="todo-title"
+                        :disabled="busy.has(item.id) || loading"
+                        :aria-label="`编辑待办：${item.title}`"
+                        @click="openEditor(item)"
+                      >
+                        {{ item.title }}
+                      </button>
+                    </td>
+                    <td>
+                      <el-tooltip
+                        :content="item.notes ? '查看与编辑备注' : '添加备注'"
+                        :trigger-keys="[]"
+                        ><el-button
+                          class="app-icon-button"
+                          :icon="Memo"
+                          :aria-label="`${item.notes ? '查看备注' : '添加备注'}：${item.title}`"
+                          :disabled="busy.has(item.id) || loading"
+                          @click="openNotes(item)"
+                      /></el-tooltip>
+                    </td>
+                    <td>
+                      <span class="todo-meta">{{
+                        item.recurrence === 'daily'
+                          ? '每日 · 今天'
+                          : item.recurrence === 'weekly'
+                            ? '每周 · 本周'
+                            : '普通待办'
+                      }}</span>
+                    </td>
+                    <td>
+                      <span
+                        v-if="item.dueDate"
+                        class="todo-meta"
+                        :class="{
+                          overdue: isOverdue(item),
+                          today: item.dueDate === today && !item.completed,
+                        }"
+                        ><el-icon><Calendar /></el-icon>{{ dueText(item) }}</span
+                      ><span v-else class="app-table__muted">{{
+                        item.recurrence === 'none' ? '未安排' : '按周期重复'
+                      }}</span>
+                    </td>
+                    <td>
+                      <span v-if="item.important" class="todo-meta important-badge"
+                        ><el-icon><Flag /></el-icon>优先处理</span
+                      ><span v-else class="app-table__muted">普通</span>
+                    </td>
+                    <td class="app-table__actions">
+                      <div class="todo-actions app-table__row-actions">
+                        <el-tooltip content="编辑" :trigger-keys="[]"
+                          ><el-button
+                            class="app-icon-button todo-icon"
+                            :icon="Edit"
+                            :aria-label="`编辑：${item.title}`"
+                            :disabled="busy.has(item.id) || loading"
+                            @click="openEditor(item)"
+                        /></el-tooltip>
+                        <el-tooltip content="删除" :trigger-keys="[]"
+                          ><el-button
+                            class="app-icon-button todo-icon delete-icon"
+                            :icon="Delete"
+                            :aria-label="`删除：${item.title}`"
+                            :disabled="busy.has(item.id) || loading || clearing"
+                            @click="remove(item)"
+                        /></el-tooltip>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
           <div v-else-if="!loading && !error" class="todo-empty app-empty">
             <el-icon class="app-empty__icon"><Finished /></el-icon>
             <h2 class="app-empty__title">{{ emptyTitle }}</h2>
@@ -200,11 +266,12 @@
             </p>
           </div>
         </div>
-        <footer v-if="data && data.total" class="todo-footer">
+        <footer v-if="data && data.total" class="todo-footer app-table-pagination">
           <span
             >{{ query.keyword ? `找到 ${data.total} 项` : `共 ${data.total} 项`
-            }}<span v-if="data.total > data.pageSize">
-              · 第 {{ query.page }} / {{ Math.ceil(data.total / data.pageSize) }} 页</span
+            }}<span>
+              · 第 {{ data.page }} / {{ Math.ceil(data.total / data.pageSize) }} 页 · 每页
+              {{ data.pageSize }} 项</span
             ></span
           >
           <div class="todo-pagination" aria-label="待办翻页">
@@ -213,7 +280,7 @@
                 class="app-icon-button todo-icon"
                 :icon="ArrowLeft"
                 aria-label="待办上一页"
-                :disabled="loading || query.page <= 1"
+                :disabled="loading || data.page <= 1"
                 @click="turnPage(-1)" /></el-tooltip
             ><el-tooltip content="下一页" :trigger-keys="[]"
               ><el-button
@@ -226,10 +293,38 @@
           </div>
         </footer>
       </section>
-      <p class="todo-save-note">
-        <el-icon><Lock /></el-icon>仅自己可见，自动保存到当前账号。
-      </p>
     </div>
+    <el-dialog
+      v-model="notesVisible"
+      title="待办备注"
+      width="500"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!notesSaving"
+      :show-close="!notesSaving"
+    >
+      <form class="app-form" @submit.prevent="saveNotes">
+        <p class="app-form-help">{{ notesItem?.title }}</p>
+        <div class="app-form-row">
+          <label for="todo-note-detail">备注</label
+          ><el-input
+            id="todo-note-detail"
+            v-model="notesDraft"
+            type="textarea"
+            :rows="6"
+            maxlength="2000"
+            aria-label="完整待办备注"
+            placeholder="补充一些想法或具体步骤（选填）"
+            :disabled="notesSaving"
+          />
+        </div>
+      </form>
+      <template #footer
+        ><el-button :disabled="notesSaving" @click="notesVisible = false">取消</el-button
+        ><el-button type="primary" :loading="notesSaving" @click="saveNotes"
+          >保存</el-button
+        ></template
+      >
+    </el-dialog>
     <el-dialog
       v-model="editorVisible"
       :title="editing ? '编辑待办' : '添加待办'"
@@ -337,7 +432,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   ArrowLeft,
@@ -349,7 +444,7 @@ import {
   Finished,
   Flag,
   Loading,
-  Lock,
+  Memo,
   Plus,
   Refresh,
   Search,
@@ -372,7 +467,7 @@ import {
   type TodoRecurrence,
   type TodoRecurrenceFilter,
 } from '@/api/todos';
-import { getErrorMessage } from '@/utils/errors';
+import { getErrorMessage, showErrorMessage } from '@/utils/errors';
 import { datePickerPopperOptions } from '@/utils/ui';
 defineOptions({ name: 'TodoListPage' });
 const route = useRoute(),
@@ -419,6 +514,12 @@ const data = ref<TodoPage | null>(null),
   adding = ref(false),
   clearing = ref(false),
   busy = ref(new Set<number>());
+const tableViewport = ref<HTMLElement>();
+let loadedQuery = '';
+const notesVisible = ref(false),
+  notesSaving = ref(false),
+  notesItem = ref<Todo>(),
+  notesDraft = ref('');
 const editorVisible = ref(false),
   editing = ref<Todo | null>(null),
   saving = ref(false),
@@ -432,11 +533,6 @@ const draft = reactive<TodoInput>({
 });
 const newRecurrence = computed<TodoRecurrence>(() =>
   query.recurrence === 'all' ? 'none' : query.recurrence,
-);
-const recurrenceHint = computed(() =>
-  query.recurrence === 'all'
-    ? '每日、每周按北京时间重复；全部视图快速添加为普通待办，可在编辑中调整类型。'
-    : `${recurrenceDescriptions[query.recurrence]}${query.recurrence === 'none' ? '' : '（北京时间）'}`,
 );
 const addPlaceholder = computed(() =>
   newRecurrence.value === 'daily'
@@ -489,7 +585,9 @@ async function load() {
     },
   });
   try {
-    const result = await getTodos({ ...query, keyword: query.keyword.trim() }, request.signal);
+    const params = { ...query, keyword: query.keyword.trim() };
+    const queryKey = JSON.stringify(params);
+    const result = await getTodos(params, request.signal);
     if (!request.signal.aborted) {
       if (!result.items.length && query.page > 1) {
         query.page = Math.max(1, Math.ceil(result.total / result.pageSize));
@@ -497,6 +595,11 @@ async function load() {
         return;
       }
       data.value = result;
+      if (queryKey !== loadedQuery) {
+        loadedQuery = queryKey;
+        await nextTick();
+        if (!request.signal.aborted) tableViewport.value?.scrollTo({ top: 0, behavior: 'instant' });
+      }
       today.value = result.calendar.today;
       clearTimeout(periodTimer);
       periodTimer = setTimeout(
@@ -533,9 +636,11 @@ function chooseStatus(status: TodoStatus) {
   }
 }
 function turnPage(direction: number) {
-  query.page += direction;
+  if (loading.value || !data.value) return;
+  const page = data.value.page + direction;
+  if (page < 1 || page > Math.ceil(data.value.total / data.value.pageSize)) return;
+  query.page = page;
   void load();
-  document.querySelector('.todo-page')?.scrollTo({ top: 0, behavior: 'instant' });
 }
 function submitAdd() {
   if (adding.value || saving.value) return;
@@ -562,7 +667,7 @@ async function add() {
     await load();
     ElMessage.success('待办已添加');
   } catch (e) {
-    if (active) ElMessage.error(getErrorMessage(e, '添加失败，输入已保留'));
+    if (active) showErrorMessage(e, '添加失败，输入已保留');
   } finally {
     adding.value = false;
   }
@@ -571,6 +676,29 @@ function addFromEnter(event: Event) {
   if (!(event instanceof KeyboardEvent) || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   void add();
+}
+function openNotes(item: Todo) {
+  notesItem.value = item;
+  notesDraft.value = item.notes;
+  notesVisible.value = true;
+}
+async function saveNotes() {
+  if (notesSaving.value || !notesItem.value) return;
+  const id = notesItem.value.id;
+  notesSaving.value = true;
+  busy.value.add(id);
+  try {
+    await updateTodo(id, { notes: notesDraft.value });
+    if (!active) return;
+    notesVisible.value = false;
+    await load();
+    ElMessage.success('备注已保存');
+  } catch (cause) {
+    if (active) showErrorMessage(cause, '备注保存失败，输入已保留');
+  } finally {
+    notesSaving.value = false;
+    busy.value.delete(id);
+  }
 }
 function openEditor(item?: Todo) {
   editing.value = item || null;
@@ -613,7 +741,7 @@ async function saveEditor() {
     await load();
     ElMessage.success('待办已保存');
   } catch (e) {
-    if (active) ElMessage.error(getErrorMessage(e, '保存失败，输入已保留'));
+    if (active) showErrorMessage(e, '保存失败，输入已保留');
   } finally {
     saving.value = false;
   }
@@ -626,7 +754,7 @@ async function toggle(item: Todo) {
     if (active) await load();
   } catch (e) {
     if (active) {
-      ElMessage.error(getErrorMessage(e, '状态保存失败，请重试'));
+      showErrorMessage(e, '状态保存失败，请重试');
       await load();
     }
   } finally {
@@ -657,7 +785,7 @@ async function remove(item: Todo) {
       ElMessage.success('待办已删除');
     }
   } catch (e) {
-    if (active) ElMessage.error(getErrorMessage(e, '删除失败，请重试'));
+    if (active) showErrorMessage(e, '删除失败，请重试');
   } finally {
     busy.value.delete(item.id);
   }
@@ -682,7 +810,7 @@ async function clearDone() {
       ElMessage.success(`已清理 ${result.removed} 项`);
     }
   } catch (e) {
-    if (active) ElMessage.error(getErrorMessage(e, '清理失败，请重试'));
+    if (active) showErrorMessage(e, '清理失败，请重试');
   } finally {
     clearing.value = false;
   }
@@ -696,7 +824,14 @@ function goBack() {
 }
 function refreshIfIdle() {
   if (!active || document.visibilityState === 'hidden') return;
-  if (adding.value || saving.value || clearing.value || busy.value.size || loading.value) {
+  if (
+    adding.value ||
+    saving.value ||
+    notesSaving.value ||
+    clearing.value ||
+    busy.value.size ||
+    loading.value
+  ) {
     clearTimeout(periodTimer);
     periodTimer = setTimeout(refreshIfIdle, 1000);
     return;
@@ -720,15 +855,21 @@ onBeforeUnmount(() => {
 });
 </script>
 <style scoped>
-.todo-recurrence {
-  margin-bottom: var(--app-space-2);
+.todo-content {
+  gap: var(--app-space-3);
 }
-.todo-period-note,
 .todo-editor-hint {
-  margin: 0 0 var(--app-space-4);
+  margin: 0;
   color: var(--theme-muted);
   font-size: var(--app-font-caption-size);
   line-height: 1.8;
+}
+.todo-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--app-space-3);
 }
 .todo-editor-hint {
   margin: 0;
@@ -739,8 +880,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: flex-end;
   flex-wrap: wrap;
-  gap: var(--app-space-4);
-  margin-bottom: var(--app-space-4);
+  gap: var(--app-space-3);
 }
 .todo-overview > div {
   display: flex;
@@ -757,7 +897,6 @@ onBeforeUnmount(() => {
 }
 .quick-add {
   gap: var(--app-space-2);
-  margin-bottom: var(--app-space-4);
 }
 .quick-add .el-input {
   flex: 1;
@@ -773,26 +912,7 @@ onBeforeUnmount(() => {
   width: 115px;
 }
 .todo-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  transition: opacity 0.15s;
-}
-.todo-list.updating {
-  opacity: 0.6;
-}
-.todo-item {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--app-space-3);
-  padding: var(--app-space-4);
-  border-bottom: 1px solid var(--el-border-color-lighter);
-}
-.todo-item:last-child {
-  border-bottom: 0;
-}
-.todo-item:hover {
-  background: var(--el-fill-color-extra-light);
+  min-width: 820px;
 }
 .todo-item.busy {
   opacity: 0.6;
@@ -805,7 +925,6 @@ onBeforeUnmount(() => {
   width: 19px;
   height: 19px;
   padding: 0;
-  margin-top: 3px;
   border: 1.5px solid var(--el-border-color-darker);
   border-radius: 6px;
   color: var(--el-color-white);
@@ -824,10 +943,6 @@ onBeforeUnmount(() => {
 }
 .todo-check:disabled {
   cursor: wait;
-}
-.todo-body {
-  flex: 1;
-  min-width: 0;
 }
 .todo-title {
   display: block;
@@ -851,50 +966,22 @@ onBeforeUnmount(() => {
   text-decoration: line-through;
   color: var(--theme-muted);
 }
-.todo-notes {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  margin: var(--app-space-1) 0 0;
-  color: var(--theme-muted);
-  font-size: var(--app-font-caption-size);
-  line-height: 1.7;
-}
 .todo-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-3);
-  flex-wrap: wrap;
-  margin-top: var(--app-space-2);
-  font-size: var(--app-font-caption-size);
-  color: var(--theme-muted);
-}
-.todo-meta span {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--app-space-1);
+  flex-wrap: wrap;
+  color: var(--theme-muted);
+  font-size: var(--app-font-caption-size);
 }
-.todo-meta .important-badge {
+.todo-meta.important-badge {
   color: var(--el-color-warning);
 }
-.todo-meta .overdue {
+.todo-meta.overdue {
   color: var(--el-color-danger);
 }
-.todo-meta .today {
+.todo-meta.today {
   color: var(--el-color-primary);
-}
-.completed .todo-meta {
-  opacity: 0.65;
-}
-.todo-actions {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: var(--app-space-1);
-  margin-top: calc(-1 * var(--app-space-1));
 }
 .delete-icon.el-button:hover {
   color: var(--el-color-danger);
@@ -911,28 +998,9 @@ onBeforeUnmount(() => {
 .todo-error span {
   flex: 1;
 }
-.todo-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--app-space-2) var(--app-space-4);
-  border-top: 1px solid var(--el-border-color-lighter);
-  font-size: var(--app-font-caption-size);
-  color: var(--theme-muted);
-  gap: var(--app-space-3);
-}
 .todo-pagination {
   display: flex;
   gap: var(--app-space-1);
-}
-.todo-save-note {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--app-space-1);
-  margin-top: var(--app-space-4);
-  color: var(--theme-muted);
-  font-size: var(--app-font-caption-size);
 }
 .hidden-submit {
   display: none;
@@ -961,21 +1029,6 @@ onBeforeUnmount(() => {
   }
   .todo-search > .el-button {
     display: none;
-  }
-  .todo-item {
-    gap: var(--app-space-2);
-    padding: var(--app-space-3);
-  }
-  .todo-actions {
-    gap: var(--app-space-1);
-  }
-  .todo-meta {
-    gap: var(--app-space-2);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .todo-list {
-    transition: none;
   }
 }
 </style>

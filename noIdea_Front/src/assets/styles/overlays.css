@@ -285,6 +285,18 @@ html .el-message__content {
   line-height: 22px;
   overflow-wrap: anywhere;
 }
+.app-request-errors {
+  max-height: min(45dvh, 360px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.app-request-errors p {
+  margin: 0;
+}
+.app-request-errors p + p {
+  margin-top: var(--app-space-3);
+}
 @media (max-width: 600px), (max-height: 450px) {
   html .el-dialog,
   html .el-message-box {

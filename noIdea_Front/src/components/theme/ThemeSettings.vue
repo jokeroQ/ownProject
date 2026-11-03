@@ -125,7 +125,7 @@ import 'element-plus/es/components/color-picker/style/css';
 import 'element-plus/es/components/message/style/css';
 import 'element-plus/es/components/message-box/style/css';
 import { themeState, loadTheme, saveTheme, defaultThemeSettings } from '@/utils/theme';
-import { getErrorMessage } from '@/utils/errors';
+import { showErrorMessage } from '@/utils/errors';
 const open = ref(false);
 const busy = ref(false);
 const draft = reactive({ ...themeState.settings });
@@ -163,7 +163,7 @@ async function saveSettings() {
     resetDraft();
     ElMessage.success('主题已保存');
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '主题更新失败'));
+    showErrorMessage(error, '主题更新失败');
   } finally {
     busy.value = false;
   }

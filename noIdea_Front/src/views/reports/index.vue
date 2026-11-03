@@ -1,6 +1,6 @@
 <template>
-  <div class="report-page app-page" tabindex="0" aria-label="工作日报页面">
-    <div class="app-page__content">
+  <div class="report-page app-page app-page--contained" tabindex="0" aria-label="工作日报页面">
+    <div class="app-page__content app-page__content--contained">
       <header class="app-page__header report-header">
         <PageBackButton @click="goBack" />
         <div class="app-page__heading">
@@ -23,7 +23,7 @@
         </div>
       </header>
 
-      <section class="app-panel" aria-label="我的工作报告">
+      <section class="app-panel app-scroll-panel" aria-label="我的工作报告">
         <div class="app-toolbar app-panel__toolbar report-toolbar">
           <nav class="app-tabs" aria-label="报告类型筛选">
             <button
@@ -100,60 +100,103 @@
         <p v-if="error" class="report-error" role="alert">
           {{ error }}<el-button text @click="load">重试</el-button>
         </p>
-        <div class="report-results" :aria-busy="loading">
+        <div
+          class="report-results app-scroll-panel__body app-scroll-panel__body--table"
+          :aria-busy="loading"
+        >
           <div v-if="loading && !data" class="app-loading-state" role="status">
             <el-icon class="is-loading"><Loading /></el-icon>正在读取报告…
           </div>
-          <ul
+          <div
             v-else-if="data?.items.length"
-            class="report-list"
-            aria-label="报告列表"
-            :class="{ updating: loading }"
+            class="app-table-viewport"
+            :class="{ 'app-table__loading': loading }"
           >
-            <li
-              v-for="item in data.items"
-              :key="item.id"
-              class="report-item"
-              :data-report-id="item.id"
+            <p id="report-table-hint" class="app-table__hint">
+              左右滑动查看全部列；点击日期或编辑图标查看完整内容。
+            </p>
+            <div
+              class="app-table-scroll"
+              tabindex="0"
+              role="region"
+              aria-label="报告表格滚动区域"
+              aria-describedby="report-table-hint"
             >
-              <div class="report-item-header">
-                <span class="report-type">{{ item.type === 'daily' ? '日报' : '周报' }}</span>
-                <h2>
-                  {{ item.startDate
-                  }}<span v-if="item.type === 'weekly'"> — {{ item.endDate }}</span>
-                </h2>
-                <div class="report-item-actions">
-                  <el-tooltip content="查看与编辑" :trigger-keys="[]"
-                    ><el-button
-                      class="app-icon-button"
-                      :icon="Edit"
-                      :aria-label="`编辑${reportName(item)}`"
-                      :disabled="busy.has(item.id)"
-                      @click="openEditor(item)"
-                  /></el-tooltip>
-                  <el-tooltip content="删除" :trigger-keys="[]"
-                    ><el-button
-                      class="app-icon-button report-delete"
-                      :icon="Delete"
-                      :aria-label="`删除${reportName(item)}`"
-                      :disabled="busy.has(item.id)"
-                      @click="remove(item)"
-                  /></el-tooltip>
-                </div>
-              </div>
-              <p class="report-summary">{{ item.accomplishments }}</p>
-              <div v-if="item.plans || item.blockers" class="report-extras">
-                <span v-if="item.plans"
-                  ><el-icon><Calendar /></el-icon>有后续计划</span
-                ><span v-if="item.blockers"
-                  ><el-icon><ChatLineSquare /></el-icon>有问题备注</span
-                >
-              </div>
-              <button class="report-read" type="button" @click="openEditor(item)">
-                查看完整内容 <el-icon><ArrowRight /></el-icon>
-              </button>
-            </li>
-          </ul>
+              <table class="report-list app-table" aria-label="报告列表">
+                <colgroup>
+                  <col style="width: 80px" />
+                  <col style="width: 182px" />
+                  <col />
+                  <col style="width: 200px" />
+                  <col style="width: 200px" />
+                  <col style="width: 100px" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">类型</th>
+                    <th scope="col">报告日期</th>
+                    <th scope="col">完成工作</th>
+                    <th scope="col">后续计划</th>
+                    <th scope="col">问题备注</th>
+                    <th scope="col" class="app-table__actions">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="item in data.items"
+                    :key="item.id"
+                    class="report-item"
+                    :data-report-id="item.id"
+                  >
+                    <td>
+                      <span class="report-type">{{ item.type === 'daily' ? '日报' : '周报' }}</span>
+                    </td>
+                    <td>
+                      <button
+                        class="report-read"
+                        type="button"
+                        :aria-label="`查看${reportName(item)}完整内容`"
+                        :disabled="busy.has(item.id) || loading"
+                        @click="openEditor(item)"
+                      >
+                        {{ item.startDate
+                        }}<span v-if="item.type === 'weekly'">至 {{ item.endDate }}</span>
+                      </button>
+                    </td>
+                    <td>
+                      <p class="report-summary app-table__preview">{{ item.accomplishments }}</p>
+                    </td>
+                    <td>
+                      <p class="app-table__preview app-table__muted">{{ item.plans || '—' }}</p>
+                    </td>
+                    <td>
+                      <p class="app-table__preview app-table__muted">{{ item.blockers || '—' }}</p>
+                    </td>
+                    <td class="app-table__actions">
+                      <div class="report-item-actions app-table__row-actions">
+                        <el-tooltip content="查看与编辑" :trigger-keys="[]"
+                          ><el-button
+                            class="app-icon-button"
+                            :icon="Edit"
+                            :aria-label="`编辑${reportName(item)}`"
+                            :disabled="busy.has(item.id) || loading"
+                            @click="openEditor(item)"
+                        /></el-tooltip>
+                        <el-tooltip content="删除" :trigger-keys="[]"
+                          ><el-button
+                            class="app-icon-button report-delete"
+                            :icon="Delete"
+                            :aria-label="`删除${reportName(item)}`"
+                            :disabled="busy.has(item.id) || loading"
+                            @click="remove(item)"
+                        /></el-tooltip>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
           <div v-else-if="!loading && !error" class="app-empty">
             <el-icon class="app-empty__icon"><Document /></el-icon>
             <h2 class="app-empty__title">
@@ -168,10 +211,11 @@
             </p>
           </div>
         </div>
-        <footer v-if="data?.total" class="report-footer">
+        <footer v-if="data?.total" class="report-footer app-table-pagination">
           <span
-            >共 {{ data.total }} 篇<span v-if="data.total > data.pageSize">
-              · 第 {{ query.page }} / {{ Math.ceil(data.total / data.pageSize) }} 页</span
+            >共 {{ data.total }} 篇<span>
+              · 第 {{ data.page }} / {{ Math.ceil(data.total / data.pageSize) }} 页 · 每页
+              {{ data.pageSize }} 篇</span
             ></span
           >
           <div class="app-toolbar__actions">
@@ -180,7 +224,7 @@
                 class="app-icon-button"
                 :icon="ArrowLeft"
                 aria-label="报告上一页"
-                :disabled="loading || query.page <= 1"
+                :disabled="loading || data.page <= 1"
                 @click="turnPage(-1)"
             /></el-tooltip>
             <el-tooltip content="下一页" :trigger-keys="[]"
@@ -390,8 +434,6 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import {
   ArrowLeft,
   ArrowRight,
-  Calendar,
-  ChatLineSquare,
   Delete,
   Document,
   Download,
@@ -416,7 +458,7 @@ import {
   type ReportExportFormat,
   type WorkReport,
 } from '@/api/reports';
-import { getErrorMessage } from '@/utils/errors';
+import { getErrorMessage, showErrorMessage } from '@/utils/errors';
 import { datePickerPopperOptions } from '@/utils/ui';
 
 defineOptions({ name: 'WorkReportsPage' });
@@ -570,7 +612,10 @@ function resetFilters() {
   applyFilters();
 }
 function turnPage(direction: number) {
-  query.page += direction;
+  if (loading.value || !data.value) return;
+  const page = data.value.page + direction;
+  if (page < 1 || page > Math.ceil(data.value.total / data.value.pageSize)) return;
+  query.page = page;
   void load();
 }
 function openEditor(item?: WorkReport) {
@@ -617,7 +662,7 @@ async function save() {
     ElMessage.success('报告已保存');
     await load();
   } catch (cause) {
-    ElMessage.error(getErrorMessage(cause, '保存失败，填写的内容已保留'));
+    showErrorMessage(cause, '保存失败，填写的内容已保留');
   } finally {
     saving.value = false;
   }
@@ -640,7 +685,7 @@ async function remove(item: WorkReport) {
     ElMessage.success('报告已删除');
     await load();
   } catch (cause) {
-    ElMessage.error(getErrorMessage(cause, '删除失败，请重试'));
+    showErrorMessage(cause, '删除失败，请重试');
   } finally {
     busy.value.delete(item.id);
   }
@@ -679,7 +724,7 @@ async function download() {
     exportVisible.value = false;
     ElMessage.success('报告已导出');
   } catch (cause) {
-    ElMessage.error(getErrorMessage(cause, '导出失败，请重试'));
+    showErrorMessage(cause, '导出失败，请重试');
   } finally {
     exporting.value = false;
   }
@@ -753,25 +798,7 @@ onBeforeUnmount(() => {
   color: var(--el-color-danger);
 }
 .report-list {
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-.report-list.updating {
-  opacity: 0.6;
-  pointer-events: none;
-}
-.report-item {
-  padding: var(--app-space-5) var(--app-space-6);
-}
-.report-item + .report-item {
-  border-top: 1px solid var(--el-border-color-lighter);
-}
-.report-item-header {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--app-space-2);
+  min-width: 1020px;
 }
 .report-type {
   padding: 2px 8px;
@@ -781,70 +808,31 @@ onBeforeUnmount(() => {
   font-size: var(--app-font-caption-size);
   white-space: nowrap;
 }
-.report-item h2 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--app-font-body-size);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.report-item-actions {
-  display: flex;
-}
 .report-delete {
   color: var(--el-color-danger);
 }
-.report-summary {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  margin: var(--app-space-3) 0;
-  color: var(--theme-text);
-}
-.report-extras {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--app-space-4);
-  color: var(--theme-muted);
-  font-size: var(--app-font-caption-size);
-}
-.report-extras > span,
-.report-note {
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-1);
-}
 .report-read {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--app-space-1);
-  margin-top: var(--app-space-3);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--ui-accent-text);
   font: inherit;
-  font-size: var(--app-font-control-size);
   cursor: pointer;
+}
+.report-read span {
+  color: var(--theme-muted);
+  font-size: var(--app-font-caption-size);
 }
 .report-read:focus-visible {
   outline: 2px solid var(--el-color-primary);
   outline-offset: 4px;
 }
-.report-footer {
+.report-note {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--app-space-2);
-  padding: var(--app-space-3) var(--app-space-6);
-  border-top: 1px solid var(--el-border-color-lighter);
-  color: var(--theme-muted);
-  font-size: var(--app-font-caption-size);
+  gap: var(--app-space-1);
 }
 .report-note {
   margin: var(--app-space-4) 0 0;
@@ -879,15 +867,6 @@ onBeforeUnmount(() => {
   }
   .report-date-filters > .el-button {
     justify-self: end;
-  }
-  .report-item {
-    padding: var(--app-space-4);
-  }
-  .report-item h2 span {
-    display: block;
-  }
-  .report-footer {
-    padding: var(--app-space-3) var(--app-space-4);
   }
 }
 </style>

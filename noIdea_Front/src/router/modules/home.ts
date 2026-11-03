@@ -1,5 +1,17 @@
 export default [
   {
+    path: '/translation',
+    name: 'textTranslation',
+    component: () => import('@views/translation/index.vue'),
+    meta: { title: '文本翻译', requiresAuth: true },
+  },
+  {
+    path: '/questions',
+    name: 'questionBank',
+    component: () => import('@views/questions/index.vue'),
+    meta: { title: '自定义刷题', requiresAuth: true },
+  },
+  {
     path: '/reports',
     name: 'workReports',
     component: () => import('@views/reports/index.vue'),

@@ -25,7 +25,7 @@ function imageType(body) {
 }
 function downloadImage(url) {
   const signal = AbortSignal.timeout(6000);
-  const proxyHosts = (process.env.SERIES_PROXY_HOSTS || 'api.bgm.tv,lain.bgm.tv').split(',').map(value => value.trim());
+  const proxyHosts = (process.env.SERIES_PROXY_HOSTS || 'api.bgm.tv,lain.bgm.tv,static.tvmaze.com').split(',').map(value => value.trim());
   const proxy = proxyHosts.includes(new URL(url).hostname) ? process.env.SERIES_PROXY_URL : '';
   return new Promise((resolve, reject) => {
     const request = https.get(url, { signal, agent: proxy ? new HttpsProxyAgent(proxy) : false, headers: { 'User-Agent': 'noIdea-Series/1.0', Referer: url.includes('doubanio.com') ? 'https://movie.douban.com/' : url.includes('bgm.tv') ? 'https://bgm.tv/' : 'https://www.tvmaze.com/', Accept: 'image/jpeg,image/png,image/webp' } }, response => {

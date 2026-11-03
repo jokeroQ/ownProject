@@ -140,7 +140,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { Edit, Delete, Plus } from '@element-plus/icons-vue';
 import PageBackButton from '@/components/navigation/PageBackButton.vue';
 import apiClient from '@/api/apiClient';
-import { getErrorMessage } from '@/utils/errors';
+import { getErrorMessage, showErrorMessage } from '@/utils/errors';
 import { ElMessage } from 'element-plus';
 defineOptions({ name: 'DinnerWheelPage' });
 const router = useRouter(),
@@ -216,7 +216,7 @@ async function save() {
     editing.value = false;
     ElMessage.success('晚餐选项已保存');
   } catch (e) {
-    ElMessage.error(getErrorMessage(e, '保存失败，请重试'));
+    showErrorMessage(e, '保存失败，请重试');
   } finally {
     saving.value = false;
   }

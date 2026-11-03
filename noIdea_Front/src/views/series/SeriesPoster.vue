@@ -4,22 +4,34 @@
       v-if="displayUrl && !failed"
       :src="displayUrl"
       :alt="title"
-      loading="lazy"
+      :loading="eager ? 'eager' : 'lazy'"
       decoding="async"
       referrerpolicy="no-referrer"
-      @error="failed = true"
+      @error="imageFailed"
     />
-    <span v-else class="poster-fallback" aria-hidden="true"
-      ><span>{{ Array.from(title)[0] || '剧' }}</span
-      ><small>{{ src && !failed ? '海报加载中' : '暂无海报' }}</small></span
-    >
+    <span v-else class="poster-fallback"
+      ><span role="img" :aria-label="`${title}：${placeholder}`">{{
+        Array.from(title)[0] || '剧'
+      }}</span
+      ><small aria-hidden="true">{{ placeholder }}</small
+      ><el-tooltip v-if="failed && retryable" content="重新加载海报" :trigger-keys="[]"
+        ><el-button
+          class="app-icon-button"
+          :icon="Refresh"
+          aria-label="重新加载海报"
+          @click.stop="retry" /></el-tooltip
+    ></span>
   </span>
 </template>
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import apiClient from '@/api/apiClient';
-const props = defineProps<{ src: string; title: string }>();
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { Refresh } from '@element-plus/icons-vue';
+import { seriesPosters } from '@/api/seriesPoster';
+const props = defineProps<{ src: string; title: string; retryable?: boolean; eager?: boolean }>();
 const failed = ref(false);
+const placeholder = computed(() =>
+  !props.src ? '暂无海报' : failed.value ? '海报暂不可用' : '海报加载中',
+);
 const host = ref<HTMLElement | null>(null),
   displayUrl = ref('');
 let observer: IntersectionObserver | undefined,
@@ -33,7 +45,7 @@ function clear() {
   objectUrl = '';
   displayUrl.value = '';
 }
-async function load() {
+async function load(retry = false) {
   if (
     !props.src ||
     !visible ||
@@ -53,14 +65,9 @@ async function load() {
     return;
   }
   try {
-    const response = await apiClient.get('/series/poster', {
-      params: { url: props.src },
-      responseType: 'blob',
-      signal: request.signal,
-      timeout: 20000,
-    });
+    const blob = await seriesPosters.load(props.src, request.signal, retry);
     if (!request.signal.aborted) {
-      objectUrl = URL.createObjectURL(response.data);
+      objectUrl = URL.createObjectURL(blob);
       displayUrl.value = objectUrl;
       observer?.disconnect();
     }
@@ -71,13 +78,25 @@ async function load() {
     }
   }
 }
+function imageFailed() {
+  seriesPosters.forget(props.src);
+  clear();
+  failed.value = true;
+  observer?.disconnect();
+}
+function retry() {
+  clear();
+  failed.value = false;
+  visible = true;
+  void load(true);
+}
 function observe() {
   observer?.disconnect();
   clear();
   failed.value = false;
   visible = false;
   if (!host.value) return;
-  if (!('IntersectionObserver' in window)) {
+  if (props.eager || !('IntersectionObserver' in window)) {
     visible = true;
     void load();
     return;

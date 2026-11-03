@@ -9,6 +9,8 @@ const db = {
   UserPreference: require('./UserPreference'),
   UserTodo: require('./UserTodo'),
   UserReport: require('./UserReport'),
+  QuestionCategory: require('./QuestionCategory'),
+  UserQuestion: require('./UserQuestion'),
   UserSeries: require('./UserSeries'),
   SeriesCatalog: require('./SeriesCatalog'),
   UserFlowchart: require('./UserFlowchart'),

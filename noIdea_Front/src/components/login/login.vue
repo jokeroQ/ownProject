@@ -38,7 +38,7 @@ import { reactive, ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { saveLogin, type LoginResponse } from '@/utils/auth';
 import { postRequest } from '../../utils/httpService';
-import { getErrorMessage } from '@/utils/errors';
+import { showErrorMessage } from '@/utils/errors';
 
 const formLabelAlign = reactive({
   username: 'cara',
@@ -62,7 +62,7 @@ const loginIn = async () => {
       target.startsWith('/') && !target.startsWith('//') && target !== '/' ? target : '/home',
     );
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '登录失败'));
+    showErrorMessage(error, '登录失败');
   } finally {
     isLoading.value = false;
   }

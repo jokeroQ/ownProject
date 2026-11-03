@@ -1,6 +1,6 @@
 <template>
-  <div class="theme-preview-page app-page">
-    <div class="app-page__content">
+  <div class="theme-preview-page app-page app-page--contained">
+    <div class="app-page__content app-page__content--contained">
       <header class="preview-header app-page__header">
         <PageBackButton @click="goBack" />
         <div class="app-page__heading">
@@ -29,7 +29,7 @@
         }}</span>
       </div>
       <div class="preview-content">
-        <section class="palette-section" aria-labelledby="palette-title">
+        <section class="palette-section app-scroll-panel" aria-labelledby="palette-title">
           <div class="section-heading">
             <h2 id="palette-title">对应色卡匹配</h2>
             <span>{{ colorCount }} 个颜色变量</span>
@@ -37,44 +37,55 @@
               >新增色卡</el-button
             >
           </div>
-          <section
-            v-for="group in colorGroups"
-            :key="group.title"
-            class="color-group"
-            :aria-label="group.title"
+          <div
+            class="palette-scroll app-scroll-panel__body"
+            tabindex="0"
+            role="region"
+            aria-label="色卡滚动区域"
           >
-            <h3>{{ group.title }}</h3>
-            <div class="palette-grid">
-              <article
-                v-for="item in group.items"
-                :key="item.variable"
-                class="color-card app-panel"
-                :data-color-variable="item.variable"
-              >
-                <div
-                  class="color-swatch"
-                  :style="{ backgroundColor: `var(${item.variable})` }"
-                ></div>
-                <div class="color-card-content">
-                  <h4>{{ item.label }}</h4>
-                  <el-button
-                    class="color-edit app-icon-button"
-                    :icon="Edit"
-                    :aria-label="`编辑${item.label}`"
-                    :title="`编辑${item.label}`"
-                    :disabled="saving || themeState.loading"
-                    @click="editColor(item)"
-                  />
-                  <code class="variable-name">{{ item.variable }}</code
-                  ><span class="color-value">{{
-                    colorValues[item.variable] || '当前外观未设置'
-                  }}</span>
-                </div>
-              </article>
-            </div>
-          </section>
+            <section
+              v-for="group in colorGroups"
+              :key="group.title"
+              class="color-group"
+              :aria-label="group.title"
+            >
+              <h3>{{ group.title }}</h3>
+              <div class="palette-grid">
+                <article
+                  v-for="item in group.items"
+                  :key="item.variable"
+                  class="color-card app-panel"
+                  :data-color-variable="item.variable"
+                >
+                  <div
+                    class="color-swatch"
+                    :style="{ backgroundColor: `var(${item.variable})` }"
+                  ></div>
+                  <div class="color-card-content">
+                    <h4>{{ item.label }}</h4>
+                    <el-button
+                      class="color-edit app-icon-button"
+                      :icon="Edit"
+                      :aria-label="`编辑${item.label}`"
+                      :title="`编辑${item.label}`"
+                      :disabled="saving || themeState.loading"
+                      @click="editColor(item)"
+                    />
+                    <code class="variable-name">{{ item.variable }}</code
+                    ><span class="color-value">{{
+                      colorValues[item.variable] || '当前外观未设置'
+                    }}</span>
+                  </div>
+                </article>
+              </div>
+            </section>
+          </div>
         </section>
-        <aside class="component-preview app-panel" aria-labelledby="component-preview-title">
+        <aside
+          class="component-preview app-panel app-scroll-panel__body"
+          tabindex="0"
+          aria-labelledby="component-preview-title"
+        >
           <div class="section-heading">
             <h2 id="component-preview-title">组件效果</h2>
             <span class="live-dot">跟随主题</span>
@@ -177,7 +188,7 @@ import 'element-plus/es/components/input/style/css';
 import 'element-plus/es/components/select/style/css';
 import 'element-plus/es/components/tooltip/style/css';
 import { themeState, saveTheme, type ColorCard } from '@/utils/theme';
-import { getErrorMessage } from '@/utils/errors';
+import { showErrorMessage } from '@/utils/errors';
 
 defineOptions({ name: 'ThemePreviewPage' });
 const route = useRoute(),
@@ -273,7 +284,7 @@ async function persistCards(cards: ColorCard[]) {
     await readColors();
     ElMessage.success('色卡已保存');
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '色卡保存失败'));
+    showErrorMessage(error, '色卡保存失败');
   } finally {
     saving.value = false;
   }
@@ -327,8 +338,8 @@ async function changeTheme(mode: 'light' | 'dark') {
   saving.value = true;
   try {
     await saveTheme({ ...themeState.settings, mode });
-  } catch {
-    ElMessage.error('主题保存失败');
+  } catch (error) {
+    showErrorMessage(error, '主题保存失败');
   } finally {
     saving.value = false;
   }
@@ -367,7 +378,6 @@ onMounted(readColors);
   white-space: nowrap;
 }
 .preview-toolbar {
-  margin-bottom: 24px;
   padding: 12px 16px;
 }
 .preview-theme-field {
@@ -389,8 +399,11 @@ onMounted(readColors);
 .preview-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 286px;
-  align-items: start;
-  gap: 24px;
+  align-items: stretch;
+  gap: var(--app-space-6);
+  flex: 1 1 0;
+  min-height: 300px;
+  grid-auto-rows: minmax(300px, 1fr);
 }
 .palette-section {
   min-width: 0;
@@ -469,8 +482,7 @@ onMounted(readColors);
   overflow-wrap: anywhere;
 }
 .component-preview {
-  position: sticky;
-  top: 24px;
+  height: 100%;
   min-width: 0;
   padding: 18px;
 }
@@ -540,7 +552,8 @@ onMounted(readColors);
 @media (max-width: 900px) {
   .preview-content {
     grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
+    min-height: 624px;
+    gap: var(--app-space-6);
   }
   .component-preview {
     position: static;
@@ -551,7 +564,6 @@ onMounted(readColors);
 }
 @media (max-width: 600px) {
   .preview-toolbar {
-    margin-bottom: 18px;
     padding: 10px 12px;
   }
   .preview-theme-select {

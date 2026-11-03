@@ -370,7 +370,7 @@ import {
 import 'element-plus/es/components/tooltip/style/css';
 import PageBackButton from '@/components/navigation/PageBackButton.vue';
 import { getRequest, putRequest } from '@/utils/httpService';
-import { getErrorMessage } from '@/utils/errors';
+import { getErrorMessage, showErrorMessage } from '@/utils/errors';
 import {
   edgeGeometry,
   nodeTypes,
@@ -499,7 +499,7 @@ async function save() {
     saved.value = JSON.stringify(snapshot);
     ElMessage.success('流程图已保存');
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '保存失败，请重试'));
+    showErrorMessage(error, '保存失败，请重试');
   } finally {
     saving.value = false;
   }
@@ -671,8 +671,7 @@ async function importJson(event: Event) {
     selected.value = '';
     connectionStart.value = '';
   } catch (error) {
-    if (error !== 'cancel' && error !== 'close')
-      ElMessage.error(getErrorMessage(error, '导入失败'));
+    if (error !== 'cancel' && error !== 'close') showErrorMessage(error, '导入失败');
   }
 }
 function goBack() {

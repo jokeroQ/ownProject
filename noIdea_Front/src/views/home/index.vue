@@ -105,22 +105,11 @@
     </el-aside>
     <el-container class="bookmark-workspace">
       <el-header class="header" style="background: var(--background-header)">
-        <el-input
-          v-model="searchValue"
-          placeholder="请输入搜索内容"
-          @keyup.enter="goSearch"
-          clearable
-        >
-          <template #append>
-            <el-button
-              class="app-icon-button"
-              :icon="Search"
-              aria-label="搜索"
-              title="搜索"
-              @click="goSearch"
-            />
-          </template>
-        </el-input>
+        <HomeSearch
+          :menus="state.menus"
+          :is-admin="currentUser?.role === 'admin'"
+          :active-category="activeTab"
+        />
 
         <div class="user-actions">
           <router-link
@@ -219,12 +208,12 @@
         v-model="labelName"
         class="category-name-input"
         placeholder="请输入标签名称"
-        @keyup.enter="addType"
+        @keydown.enter="onCategoryEnter"
       />
       <template #footer>
         <div class="dialog-footer">
-          <el-button @click="dialogVisible = false">取消</el-button>
-          <el-button type="primary" @click="addType">确认</el-button>
+          <el-button :disabled="categorySaving" @click="dialogVisible = false">取消</el-button>
+          <el-button type="primary" :loading="categorySaving" @click="addType">确认</el-button>
         </div>
       </template>
     </el-dialog>
@@ -243,16 +232,17 @@ import { useBookmarkMarquee } from '@/components/label/useBookmarkMarquee';
 import BatchToolbar from '@/components/label/BatchToolbar.vue';
 import CategoryOrderDialog from '@/components/label/CategoryOrderDialog.vue';
 import ThemeSettings from '@/components/theme/ThemeSettings.vue';
+import HomeSearch from '@/components/navigation/HomeSearch.vue';
 import { getMotto } from '@views/home/home';
 import { deleteMenuItem, moveSubItems } from '@/api/menuApi/menu';
-import { Search, User } from '@element-plus/icons-vue';
+import { User } from '@element-plus/icons-vue';
 import { reactive, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { postRequest, getRequest, putRequest } from '../../utils/httpService';
 import { onBeforeRouteLeave, useRouter, useRoute } from 'vue-router';
 import { clearLogin, getCurrentUser } from '@/utils/auth';
 import type { Menu } from '@/utils/types';
-import { getErrorMessage } from '@/utils/errors';
+import { showErrorMessage } from '@/utils/errors';
 import 'element-plus/es/components/message/style/css';
 import 'element-plus/es/components/message-box/style/css';
 import '@/assets/styles/logout-confirm.css';
@@ -263,10 +253,10 @@ const currentUser = ref(getCurrentUser());
 const syncCurrentUser = () => {
   currentUser.value = getCurrentUser();
 };
-const searchValue = ref<string>('');
 const route = useRoute();
 const activeTab = ref<string>(typeof route.query.category === 'string' ? route.query.category : '');
 const dialogVisible = ref(false);
+const categorySaving = ref(false);
 const labelName = ref('');
 const router = useRouter();
 const state = reactive<{ moto: string; menus: Menu[] }>({
@@ -444,7 +434,7 @@ const moveBookmark = async (menuId: string, beforeId?: number) => {
     await getMenu();
     ElMessage.success(ids.length > 1 ? '已移动 ' + ids.length + ' 个书签' : '书签已移动');
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '移动失败，请重试'));
+    showErrorMessage(error, '移动失败，请重试');
   } finally {
     moving.value = false;
     selectionBusy.value = false;
@@ -531,7 +521,7 @@ onMounted(async () => {
   try {
     await postRequest('/flowchart/entry', {});
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '流程图入口初始化失败'));
+    showErrorMessage(error, '流程图入口初始化失败');
   }
   await getMenu();
 });
@@ -551,10 +541,7 @@ const getMenu = async () => {
       });
     })
     .catch((error: unknown) => {
-      ElMessage({
-        message: getErrorMessage(error, '获取菜单失败'),
-        type: 'error',
-      });
+      showErrorMessage(error, '获取菜单失败');
     });
 };
 //切换菜单项
@@ -571,6 +558,7 @@ const createMenu = () => {
   index.value = '';
 };
 const handleClose = () => {
+  if (categorySaving.value) return;
   dialogVisible.value = false;
 };
 
@@ -603,47 +591,31 @@ const editDetail = (i: Menu) => {
 };
 //添加标签
 const addType = async () => {
-  if (index.value) {
-    editMenus();
-  } else {
-    try {
-      const res = await postRequest(`/menu/addMenus`, {
-        title: labelName.value,
-      });
-      ElMessage({
-        message: res.message,
-        type: 'success',
-      });
-      getMenu();
-    } catch (error) {
-      ElMessage({
-        message: getErrorMessage(error, '添加分类失败'),
-        type: 'error',
-      });
-    }
+  if (categorySaving.value) return;
+  if (!labelName.value.trim()) {
+    ElMessage.warning('请填写标签名称');
+    return;
   }
-  dialogVisible.value = false;
-};
-//更新菜单项
-const editMenus = async () => {
-  const params = {
-    index: index.value,
-    title: labelName.value,
-  };
+  categorySaving.value = true;
   try {
-    const res = await putRequest(`/menu/updateMenu/${index.value}`, params);
-    ElMessage({
-      message: res.message,
-      type: 'success',
-    });
-    getMenu();
+    const res = index.value
+      ? await putRequest(`/menu/updateMenu/${index.value}`, {
+          index: index.value,
+          title: labelName.value,
+        })
+      : await postRequest('/menu/addMenus', { title: labelName.value });
+    ElMessage.success(res.message || '分类已保存');
+    dialogVisible.value = false;
+    await getMenu();
   } catch (error) {
-    ElMessage({
-      message: getErrorMessage(error, '更新分类失败'),
-      type: 'error',
-    });
+    showErrorMessage(error, '保存分类失败，请重试');
+  } finally {
+    categorySaving.value = false;
   }
 };
+function onCategoryEnter(event: Event | KeyboardEvent) {
+  if (event instanceof KeyboardEvent && !event.isComposing) void addType();
+}
 //删除左侧菜单标签
 const deleteItem = async (index: string) => {
   if (!state.menus.some((menu) => String(menu.id) === index && menu.can_delete)) return;
@@ -662,15 +634,8 @@ const deleteItem = async (index: string) => {
     }
     getMenu();
   } catch (error) {
-    ElMessage({
-      message: getErrorMessage(error, '删除分类失败'),
-      type: 'error',
-    });
+    showErrorMessage(error, '删除分类失败');
   }
-};
-//跳转搜索
-const goSearch = () => {
-  window.open(`https://www.baidu.com/s?ie=utf-8&word=${searchValue.value}`, '_blank');
 };
 //退出登录
 const logout = async () => {
@@ -695,7 +660,7 @@ const logout = async () => {
     ElMessage.success('已退出登录');
   } catch (error) {
     if (error !== 'cancel' && error !== 'close') {
-      ElMessage.error(getErrorMessage(error, '退出失败，请重试'));
+      showErrorMessage(error, '退出失败，请重试');
     }
   }
 };
@@ -936,7 +901,7 @@ const logout = async () => {
     font-size: 13px;
     font-weight: 550;
   }
-  > .el-input {
+  > .home-search {
     min-width: 0;
     flex: 1 1 280px;
     width: auto;
@@ -1056,7 +1021,7 @@ const logout = async () => {
       display: none;
     }
   }
-  .header > .el-input {
+  .header > .home-search {
     flex: 1;
     width: auto;
     max-width: none;
@@ -1210,7 +1175,7 @@ const logout = async () => {
     .current-user {
       flex: 1;
     }
-    > .el-input {
+    > .home-search {
       flex: 0 0 100%;
       width: 100%;
       :deep(.el-input__wrapper) {
@@ -1257,7 +1222,7 @@ const logout = async () => {
   .header {
     height: 52px;
     padding: 0 16px;
-    > .el-input :deep(.el-input__wrapper) {
+    > .home-search :deep(.el-input__wrapper) {
       height: 34px;
     }
   }

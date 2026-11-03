@@ -43,7 +43,7 @@ import { reactive } from 'vue';
 import { Back } from '@element-plus/icons-vue';
 import { useRouter } from 'vue-router';
 import { postRequest } from '../../utils/httpService';
-import { getErrorMessage } from '@/utils/errors';
+import { showErrorMessage } from '@/utils/errors';
 const router = useRouter();
 const formLabelAlign = reactive({
   username: '',
@@ -65,11 +65,7 @@ const onSubmit = async () => {
     });
     router.push('/');
   } catch (error) {
-    console.error('注册失败:', error);
-    ElMessage({
-      message: getErrorMessage(error, '注册失败'),
-      type: 'error',
-    });
+    showErrorMessage(error, '注册失败');
   }
 };
 const goBack = () => {

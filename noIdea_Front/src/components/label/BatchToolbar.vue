@@ -106,7 +106,7 @@ import { computed, ref } from 'vue';
 import { Close, Delete, FolderOpened, QuestionFilled } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import apiClient from '@/api/apiClient';
-import { getErrorMessage } from '@/utils/errors';
+import { showErrorMessage } from '@/utils/errors';
 import type { Menu } from '@/utils/types';
 const props = defineProps<{ menus: Menu[]; selectedIds: number[]; busy: boolean }>();
 const emit = defineEmits<{
@@ -145,7 +145,7 @@ async function run(action: 'move' | 'delete', ids: number[]) {
     emit('changed');
     ElMessage.success(action === 'move' ? '所选书签已移动' : '所选书签已删除');
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '批量操作失败，请重试'));
+    showErrorMessage(error, '批量操作失败，请重试');
   } finally {
     emit('update:busy', false);
   }

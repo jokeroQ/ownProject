@@ -57,7 +57,7 @@ import { Rank, ArrowUp, ArrowDown } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import type { Menu } from '@/utils/types';
 import apiClient from '@/api/apiClient';
-import { getErrorMessage } from '@/utils/errors';
+import { showErrorMessage } from '@/utils/errors';
 const open = defineModel<boolean>({ default: false });
 const props = defineProps<{ menus: Menu[] }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -97,7 +97,7 @@ async function save() {
     emit('changed');
     ElMessage.success('分类顺序已保存');
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, '排序保存失败'));
+    showErrorMessage(error, '排序保存失败');
   } finally {
     saving.value = false;
   }

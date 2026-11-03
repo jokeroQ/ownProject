@@ -43,25 +43,11 @@ export const updateReport = async (id: number, input: ReportInput) =>
 export const deleteReport = async (id: number) =>
   (await apiClient.delete<ApiResponse<{ id: number }>>(`/reports/${id}`)).data.data;
 export async function exportReports(query: ReportQuery & { format: ReportExportFormat }) {
-  try {
-    return (
-      await apiClient.get<Blob>('/reports/export', {
-        params: query,
-        responseType: 'blob',
-        timeout: 30000,
-      })
-    ).data;
-  } catch (error) {
-    const response = (error as { response?: { data?: unknown } }).response;
-    if (response?.data instanceof Blob) {
-      let message = '';
-      try {
-        message = JSON.parse(await response.data.text()).message;
-      } catch {
-        /* Keep the original network error. */
-      }
-      if (message) throw new Error(message);
-    }
-    throw error;
-  }
+  return (
+    await apiClient.get<Blob>('/reports/export', {
+      params: query,
+      responseType: 'blob',
+      timeout: 30000,
+    })
+  ).data;
 }

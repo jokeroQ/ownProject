@@ -54,7 +54,7 @@ export function clearLogin() {
   localStorage.removeItem('isLoggedIn');
   window.dispatchEvent(new Event('auth-changed'));
 }
-export function configureAuth(client: AxiosInstance) {
+export function configureAuth(client: AxiosInstance, onExpiredSession?: () => void) {
   client.interceptors.request.use((config) => {
     const token = getToken();
     if (token) config.headers.Authorization = `Bearer ${token}`;
@@ -69,6 +69,7 @@ export function configureAuth(client: AxiosInstance) {
         currentToken &&
         error.config?.headers?.Authorization === `Bearer ${currentToken}`
       ) {
+        onExpiredSession?.();
         clearLogin();
         // Reloading clears any in-memory data from the previous account.
         if (window.location.pathname !== '/') window.location.assign('/');

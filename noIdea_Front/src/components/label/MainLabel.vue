@@ -129,7 +129,7 @@ import { ElMessageBox } from 'element-plus';
 import BookmarkIcon from './BookmarkIcon.vue';
 import { useRouter } from 'vue-router';
 import type { Bookmark } from '@/utils/types';
-import { getErrorMessage } from '@/utils/errors';
+import { showErrorMessage } from '@/utils/errors';
 import { addsubMenuItem, deletesubMenuItem, updatesubMenuItem } from '@/api/menuApi/menu';
 import { fetchWebsiteMetadata, type WebsiteMetadata } from '@/api/bookmarkMetadata';
 import { bookmarkInitial, resolveBookmarkTarget } from '@/utils/bookmarkMetadata';
@@ -234,7 +234,7 @@ const autoTitle = async () => {
     ElMessage.success('名称已获取');
   } catch (error) {
     if (version === lookupVersion && dialogVisible.value)
-      ElMessage.warning(getErrorMessage(error, '获取名称失败，请手动填写'));
+      showErrorMessage(error, '获取名称失败，请手动填写', 'warning');
   } finally {
     if (version === lookupVersion) titleLoading.value = false;
   }
@@ -265,7 +265,7 @@ const autoIcon = async () => {
     ElMessage.success(target.internal ? '已使用名称首字作为图标' : '图标地址已获取');
   } catch (error) {
     if (version === lookupVersion && dialogVisible.value)
-      ElMessage.warning(getErrorMessage(error, '获取图标失败，请手动填写'));
+      showErrorMessage(error, '获取图标失败，请手动填写', 'warning');
   } finally {
     if (version === lookupVersion) iconLoading.value = false;
   }
@@ -362,10 +362,7 @@ const deleteItem = async (id: number) => {
       }
     })
     .catch((error: unknown) => {
-      ElMessage({
-        message: getErrorMessage(error, '删除书签失败'),
-        type: 'error',
-      });
+      showErrorMessage(error, '删除书签失败');
     });
 };
 const addSubMenus = async () => {
@@ -402,14 +399,14 @@ const confirmLabel = async () => {
         await editSubMenus();
         dialogVisible.value = false;
       } catch (error) {
-        ElMessage.error(getErrorMessage(error, '更新失败'));
+        showErrorMessage(error, '更新失败');
       }
     } else {
       try {
         await addSubMenus();
         dialogVisible.value = false;
       } catch (error) {
-        ElMessage.error(getErrorMessage(error, '添加失败'));
+        showErrorMessage(error, '添加失败');
       }
     }
   } else {
