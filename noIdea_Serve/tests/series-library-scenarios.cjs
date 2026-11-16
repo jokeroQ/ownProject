@@ -114,6 +114,9 @@ module.exports = async ({ page, api, artifacts }) => {
   await card.getByRole('button', { name: '取消收藏', exact: true }).click();
   await page.getByText('测试保存失败', { exact: true }).waitFor();
   assert.ok(await card.getByRole('button', { name: '取消收藏', exact: true }).isVisible());
+  const failure = page.getByRole('dialog', { name: '请求失败', exact: true });
+  await failure.getByRole('button', { name: '知道了', exact: true }).click();
+  await failure.waitFor({ state: 'hidden' });
   await page.unroute(failRoute);
   await card.getByRole('button', { name: '设置观看状态' }).click();
   await page.getByRole('menuitem', { name: '从片单移除', exact: true }).click();

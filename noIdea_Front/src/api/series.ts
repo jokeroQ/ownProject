@@ -84,6 +84,93 @@ export const searchSeries = async (query: SeriesQuery, signal: AbortSignal) =>
 export const fetchSeriesDetail = async (id: string, signal: AbortSignal) =>
   (await apiClient.get<ApiResponse<SeriesDetail>>(`/series/douban/${id}`, { signal })).data.data;
 
+export interface SeriesEpisode {
+  id: string;
+  title: string;
+  season: number;
+  number: number;
+  type: 'mp4' | 'hls' | 'embed' | 'external';
+  url: string;
+  availableAt: string | null;
+  expiresAt: string | null;
+  available: boolean;
+  note: string;
+}
+export interface SeriesPlayback {
+  id: string;
+  sources: {
+    id: string;
+    label: string;
+    updatedAt: string | null;
+    url?: string;
+    episodes: SeriesEpisode[];
+  }[];
+  fetchedAt: string;
+  notices: string[];
+}
+export const fetchSeriesPlayback = async (
+  item: SeriesItem,
+  refresh: boolean,
+  signal: AbortSignal,
+) =>
+  (
+    await apiClient.post<ApiResponse<SeriesPlayback>>(
+      '/series/playback',
+      {
+        id: item.id,
+        title: item.title,
+        originalTitle: item.originalTitle,
+        year: item.year,
+        refresh,
+      },
+      { signal, timeout: 15000 },
+    )
+  ).data.data;
+
+export interface SeriesDiscovery {
+  id: string;
+  sources: SeriesPlayback['sources'];
+  candidates: {
+    id: string;
+    title: string;
+    label: string;
+    year: number | null;
+    season: number;
+    url: string;
+    status: 'review' | 'saved';
+    reason: string;
+  }[];
+  checks: { id: string; label: string; state: 'ok' | 'empty' | 'unavailable'; message: string }[];
+  checkedAt: string | null;
+}
+export const fetchSeriesDiscovery = async (id: string, signal: AbortSignal) =>
+  (
+    await apiClient.get<ApiResponse<SeriesDiscovery>>(
+      `/series/playback/saved/${encodeURIComponent(id)}`,
+      { signal },
+    )
+  ).data.data;
+export const discoverSeriesSources = async (item: SeriesItem, signal: AbortSignal) =>
+  (
+    await apiClient.post<ApiResponse<SeriesDiscovery>>(
+      '/series/playback/discover',
+      { item, refresh: true },
+      { signal, timeout: 45000 },
+    )
+  ).data.data;
+export const confirmSeriesSource = async (
+  item: SeriesItem,
+  candidateId: string,
+  signal: AbortSignal,
+) =>
+  (
+    await apiClient.post<ApiResponse<SeriesDiscovery>>(
+      '/series/playback/confirm',
+      { item, candidateId },
+      { signal, timeout: 45000 },
+    )
+  ).data.data;
+
 export type WatchStatus = 'none' | 'want' | 'watching';
 export type SeriesList = 'all' | 'favorite' | 'want' | 'watching';
 export interface SeriesLibraryState {

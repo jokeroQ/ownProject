@@ -12,6 +12,7 @@ const db = {
   QuestionCategory: require('./QuestionCategory'),
   UserQuestion: require('./UserQuestion'),
   UserSeries: require('./UserSeries'),
+  UserSeriesPlayback: require('./UserSeriesPlayback'),
   SeriesCatalog: require('./SeriesCatalog'),
   UserFlowchart: require('./UserFlowchart'),
   ChatConversation: require('./ChatConversation'),

@@ -51,6 +51,9 @@ function matches(item, query, now) {
 // All requests have fixed upstream origins; user input is only encoded as query values.
 async function fetchJson(url, options = {}) {
   const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (options.signal?.aborted) controller.abort();
+  else options.signal?.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(() => controller.abort(), options.timeoutMs || 6000);
   try {
     return await new Promise((resolve, reject) => {
@@ -70,7 +73,7 @@ async function fetchJson(url, options = {}) {
       req.on('error', reject);
       req.end(options.body);
     });
-  } finally { clearTimeout(timer); }
+  } finally { clearTimeout(timer); options.signal?.removeEventListener('abort', abort); }
 }
 
 function createSeriesService({ request = fetchJson, clock = () => new Date() } = {}) {
@@ -238,4 +241,4 @@ function createSeriesService({ request = fetchJson, clock = () => new Date() } =
   }
   return { search, detail: async id => { const result = await abstract(id); return { ...result.value, stale: result.stale, updatedAt: new Date(result.time).toISOString() }; } };
 }
-module.exports = { ...createSeriesService(), createSeriesService, validateQuery, safeUrl, score, SOURCES, KINDS, GENRES, REGIONS };
+module.exports = { ...createSeriesService(), createSeriesService, fetchJson, validateQuery, safeUrl, score, SOURCES, KINDS, GENRES, REGIONS };

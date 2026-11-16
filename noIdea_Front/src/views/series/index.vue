@@ -494,17 +494,19 @@
       </div>
       <template #footer
         ><el-button @click="detailVisible = false">关闭</el-button
+        ><el-button v-if="selected" type="primary" :icon="VideoPlay" @click="openPlayback"
+          >选集播放</el-button
         ><el-button
           v-if="selected?.url"
           class="source-link"
           tag="a"
-          type="primary"
           :href="selected.url"
           target="_blank"
           rel="noopener noreferrer"
           >前往{{ selected.sourceLabel }} <el-icon><TopRight /></el-icon></el-button
       ></template>
     </el-dialog>
+    <SeriesPlaybackDialog v-model="playbackVisible" :item="playbackItem" />
   </div>
 </template>
 
@@ -521,12 +523,14 @@ import {
   StarFilled,
   TopRight,
   Warning,
+  VideoPlay,
 } from '@element-plus/icons-vue';
 import PageBackButton from '@/components/navigation/PageBackButton.vue';
 import SeriesPoster from './SeriesPoster.vue';
 import SeriesLibraryActions from './SeriesLibraryActions.vue';
 import SeriesCatalogInfo from './SeriesCatalogInfo.vue';
 import SeriesRegionSelect from './SeriesRegionSelect.vue';
+import SeriesPlaybackDialog from './SeriesPlaybackDialog.vue';
 import { useSeriesLibrary } from './useSeriesLibrary';
 import {
   fetchSeriesDetail,
@@ -838,6 +842,13 @@ const detailVisible = ref(false),
   detailLoading = ref(false),
   detailError = ref('');
 let detailController: AbortController | undefined;
+const playbackVisible = ref(false),
+  playbackItem = ref<SeriesItem | null>(null);
+function openPlayback() {
+  playbackItem.value = selected.value;
+  detailVisible.value = false;
+  playbackVisible.value = true;
+}
 async function openDetail(item: SeriesItem) {
   detailController?.abort();
   detail.value = null;

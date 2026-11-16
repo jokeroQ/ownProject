@@ -2,6 +2,48 @@ const router = require('express').Router();
 const service = require('../services/seriesSearchService');
 const library = require('../services/seriesLibraryService');
 router.use((req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); });
+router.post('/playback', async (req, res, next) => {
+  const controller = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+  try {
+    const [base, stored] = await Promise.allSettled([
+      require('../services/seriesPlaybackService').load(req.body, controller.signal),
+      require('../services/seriesDiscoveryService').saved(req.userId, req.body?.id),
+    ]);
+    if (controller.signal.aborted) return;
+    if (base.status === 'rejected' && (base.reason.status < 500 || stored.status === 'rejected' || !stored.value.sources.length)) throw base.reason;
+    const data = base.status === 'fulfilled' ? base.value : { id: req.body.id, sources: [], notices: [], fetchedAt: new Date().toISOString() };
+    const sources = [...new Map([...data.sources, ...(stored.status === 'fulfilled' ? stored.value.sources : [])].map(source => [source.id, source])).values()];
+    sources.sort((a, b) => Number(b.episodes.some(episode => ['hls', 'mp4'].includes(episode.type))) - Number(a.episodes.some(episode => ['hls', 'mp4'].includes(episode.type))) || b.episodes.length - a.episodes.length);
+    const notices = sources.length ? [] : [...data.notices];
+    if (base.status === 'rejected') notices.push('在线片源暂不可读取，当前展示个人片源库已保存的入口。');
+    if (stored.status === 'rejected') notices.push('个人片源库暂不可读取，当前展示其余片源。');
+    res.json({ status: 200, data: { ...data, sources, notices } });
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    if (!error.status) return next(error);
+    res.status(error.status).json({ status: error.status, message: error.message });
+  }
+});
+router.get('/playback/saved/:id', async (req, res, next) => {
+  try { res.json({ status: 200, data: await require('../services/seriesDiscoveryService').saved(req.userId, req.params.id) }); }
+  catch (error) { next(error); }
+});
+for (const action of ['discover', 'confirm']) router.post(`/playback/${action}`, async (req, res, next) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 40000);
+  res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+  try {
+    const data = await require('../services/seriesDiscoveryService')[action](req.userId, req.body, controller.signal);
+    if (!controller.signal.aborted) res.json({ status: 200, data });
+    else if (!res.destroyed) res.status(504).json({ status: 504, message: '查找片源超时，请稍后重试' });
+  } catch (error) {
+    if (res.destroyed) return;
+    if (controller.signal.aborted) return res.status(504).json({ status: 504, message: '查找片源超时，请稍后重试' });
+    if (!error.status) return next(error);
+    res.status(error.status).json({ status: error.status, message: error.message });
+  } finally { clearTimeout(timer); }
+});
 router.get('/library/status', async (req, res, next) => {
   try { res.json({ status: 200, data: await library.status(req.userId) }); } catch (error) { next(error); }
 });

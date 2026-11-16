@@ -5,6 +5,7 @@ async function migrateSeries() {
   await sequelize.authenticate();
   await require('./series-library')();
   await require('./series-catalog')();
+  await require('./series-playback')();
   const result = await sequelize.transaction(async transaction => {
     const template = await BookmarkTemplate.findByPk(1, { transaction, lock: transaction.LOCK.UPDATE });
     if (!template) throw new Error('请先执行 npm run migrate:user-data');

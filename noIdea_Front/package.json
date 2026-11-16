@@ -20,6 +20,7 @@
     "axios": "^1.7.7",
     "echarts": "6.1.0",
     "element-plus": "^2.7.4",
+    "hls.js": "1.7.4",
     "html2canvas": "^1.4.1",
     "less": "^4.2.0",
     "less-loader": "^12.2.0",

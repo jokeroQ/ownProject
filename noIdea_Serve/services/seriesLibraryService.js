@@ -84,4 +84,5 @@ exports.remove = async (userId, id) => {
   });
 };
 exports.validatePatch = validatePatch;
+exports.validateId = validateId;
 exports.validateItem = (value) => { validateId(value?.id); return validateItem(value, value.id); };

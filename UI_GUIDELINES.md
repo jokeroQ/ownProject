@@ -144,6 +144,7 @@
 - 日期统一加 `popper-class="app-date-popper"` 与共享 `datePickerPopperOptions`，确保手机、低高度和横屏不溢出。共享表单已覆盖日期组件的默认固定宽度，必须保留该约束，避免窄屏右侧被裁切。
 - 动态选项编辑可用 `.app-form-row--action` 在控件右侧增加32px图标列，不能缩小删除按钮挤出空间。带数字输入的表单也沿用40px高度与统一文字基线。
 - 图片预览使用公共 Dialog。自定义 header 时加 `.app-dialog--custom-header`，头部用 `.app-dialog-header`、`.app-dialog-title`，关闭图标沿用 `.app-icon-button`；不再创建一套遮罩、焦点锁定或弹窗尺寸规则。
+- 剧集选集播放沿用公共 Dialog，因同时承载视频与选集可用900px业务宽度，仍受全局手机和低高度边界约束；视频画面可用黑底，周边表单、按钮、提示及滚动继续使用共享样式。
 
 ```vue
 <el-dialog v-model="visible" title="编辑事项" width="500">

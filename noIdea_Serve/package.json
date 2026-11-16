@@ -35,6 +35,7 @@
     "migrate:series": "node migrations/series.js",
     "migrate:series-library": "node migrations/series-library.js",
     "migrate:series-catalog": "node migrations/series-catalog.js",
+    "migrate:series-playback": "node migrations/series-playback.js",
     "import:series": "node scripts/import-series.js",
     "collect:series": "node scripts/collect-series.js",
     "test:features-browser": "node tests/workspace-features-browser.smoke.cjs"
