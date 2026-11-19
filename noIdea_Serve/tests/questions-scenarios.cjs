@@ -79,14 +79,61 @@ module.exports = async ({ page, api, artifacts }) => {
   await page.getByRole('heading', { name: 'CSV新增题目', exact: true }).waitFor(); assert.equal(await page.locator('.question-list-item').count(), 1);
   await page.getByRole('button', { name: '开始刷题', exact: true }).first().click();
   await page.getByRole('button', { name: '开始刷题', exact: true }).last().click(); await page.getByText('第 1 / 27 题 · 前端知识', { exact: true }).waitFor();
-  await page.locator('.question-scope .el-select').click(); await page.getByRole('option', { name: '语言（0）', exact: true }).click();
-  await page.getByText('题库还是空的', { exact: true }).waitFor();
-  await page.locator('.question-scope .el-select').click(); await page.getByRole('option', { name: '前端知识（27）', exact: true }).click();
+  const scopeSelect = page.getByRole('combobox', { name: '题目范围', exact: true });
+  const openScope = async () => {
+    await page.locator('#question-scope:enabled').waitFor();
+    if (await scopeSelect.getAttribute('aria-expanded') !== 'true') await scopeSelect.press('ArrowDown');
+  };
+  const scopeOption = name => page.getByRole('option', { name, exact: true });
+  const setScope = async (...names) => {
+    await openScope();
+    for (const name of names) await scopeOption(name).click();
+    await scopeSelect.press('Escape');
+    await scopeOption(names.at(-1)).waitFor({ state: 'hidden' });
+  };
+  const clearScope = async () => {
+    await page.locator('.question-scope .el-select').hover();
+    await page.locator('.question-scope .el-select__clear').click();
+  };
+  await setScope('语言（0）');
+  await page.getByText('所选分类暂无题目', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '开始刷题', exact: true }).last().isDisabled(), true);
+  await setScope('语言（0）', '前端知识（27）');
   await page.locator('.practice-area .el-switch').click(); await page.getByRole('button', { name: '开始刷题', exact: true }).last().click();
   await page.getByText(/第 1 \/ 27 题/).waitFor();
   await page.locator('.practice-area .el-switch').click(); await page.getByRole('button', { name: '重新开始', exact: true }).click();
   await page.getByRole('heading', { name: '解释闭包，以及它的应用场景。', exact: true }).waitFor();
   console.log('PASS: CSV模板下载、错误文件保留重试、CSV/JSON导入与去重、分页搜索、全量/单类别/随机练习');
+
+  const language = (await request('GET', '/questions/categories')).find(item => item.name === '语言');
+  const algorithmsName = '算法与数据结构面试专项练习分类';
+  const algorithms = await request('POST', '/questions/categories', { name: algorithmsName });
+  for (const [categoryId, question] of [[language.id, '如何用英语介绍自己的项目？'], [algorithms.id, '二分查找的适用条件是什么？']]) {
+    await request('POST', '/questions', { categoryId, question, answer: '参考答案' });
+  }
+  await page.getByRole('button', { name: '刷新题库', exact: true }).click();
+  await setScope('前端知识（27）', `${algorithmsName}（1）`, '语言（1）');
+  await page.getByText('已选 2 个分类 · 2 道题', { exact: true }).waitFor();
+  assert.equal(await page.locator('#practice-answer').count(), 0);
+  await page.getByRole('button', { name: '开始刷题', exact: true }).last().click();
+  await page.getByText('第 1 / 2 题 · 语言', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '展开答案', exact: true }).click();
+  await page.getByRole('button', { name: '下一题', exact: true }).click();
+  await page.getByText(`第 2 / 2 题 · ${algorithmsName}`, { exact: true }).waitFor();
+  assert.equal(await page.locator('#practice-answer').count(), 0);
+  assert.equal(await page.getByRole('button', { name: '下一题', exact: true }).isDisabled(), true);
+  await page.getByRole('button', { name: '题库管理', exact: true }).click();
+  const search = page.getByRole('textbox', { name: '搜索题目', exact: true });
+  await search.fill(''); await search.press('Enter');
+  await page.getByText('共 2 道题 · 答案可随时补充', { exact: true }).waitFor();
+  assert.equal(await page.locator('.question-list-item').count(), 2);
+  await page.getByRole('button', { name: '新增题目', exact: true }).click();
+  editor = page.getByRole('dialog', { name: '新增题目', exact: true });
+  await editor.getByText('请选择分类', { exact: true }).waitFor();
+  await editor.getByRole('button', { name: '取消', exact: true }).click(); await editor.waitFor({ state: 'hidden' });
+  await clearScope();
+  await page.getByText('共 29 道题 · 答案可随时补充', { exact: true }).waitFor();
+  console.log('PASS: 多分类题目范围、跨类连续答题、排除未选分类、管理筛选、明确新增目标及清空回到全部');
 
   const inspect = async locator => {
     await locator.waitFor();
@@ -100,8 +147,19 @@ module.exports = async ({ page, api, artifacts }) => {
     await request('PUT', '/theme', { mode, primaryColor: '#409eff', overlay: 0.35 });
     for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 568 }, { width: 844, height: 390 }]) {
       await page.setViewportSize(size); await page.goto(origin + '/questions?fromCategory=' + menu.id);
-      await page.getByText('全部分类 · 27 道题', { exact: true }).waitFor(); await page.waitForFunction(value => document.documentElement.dataset.theme === value, mode);
+      await page.getByText('全部分类 · 29 道题', { exact: true }).waitFor(); await page.waitForFunction(value => document.documentElement.dataset.theme === value, mode);
+      await openScope();
+      const scopeBounds = await scopeOption(`${algorithmsName}（1）`).evaluate(option => {
+        const box = option.closest('.el-popper').getBoundingClientRect();
+        return { x: box.x, right: box.right, y: box.y, bottom: box.bottom, width: innerWidth, height: innerHeight };
+      });
+      assert.ok(scopeBounds.x >= -1 && scopeBounds.right <= scopeBounds.width + 1 && scopeBounds.y >= -1 && scopeBounds.bottom <= scopeBounds.height + 1, JSON.stringify(scopeBounds));
+      await setScope(`${algorithmsName}（1）`, '语言（1）');
+      await page.getByText('已选 2 个分类 · 2 道题', { exact: true }).waitFor();
+      await snap(`scope-${mode}-${size.width}`);
       assert.equal(await page.locator('.question-page').evaluate(el => el.scrollWidth > el.clientWidth + 1), false);
+      await clearScope();
+      await page.getByText('全部分类 · 29 道题', { exact: true }).waitFor();
       await page.getByRole('button', { name: '开始刷题', exact: true }).last().click(); await page.getByRole('button', { name: '展开答案', exact: true }).click();
       await snap(`practice-${mode}-${size.width}`);
       await page.locator('.practice-scroll').focus(); await page.keyboard.press('PageDown');

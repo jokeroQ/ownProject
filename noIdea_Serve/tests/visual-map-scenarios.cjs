@@ -54,6 +54,16 @@ module.exports = async ({ page, api, artifacts }) => {
   };
   const settle = async () => { await page.mouse.move(0, 0); await page.waitForTimeout(220); };
   const screenshot = async name => { await settle(); await page.screenshot({ path: path.join(artifacts, name + '.png'), fullPage: true }); };
+  const cityLabels = async label => {
+    await settle();
+    const expected = (await state()).regions.map(region => region.name);
+    const rendered = await page.locator('[data-map-canvas] svg text').evaluateAll(nodes => nodes.filter(node => {
+      const style = getComputedStyle(node);
+      return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0 && node.getBoundingClientRect().width > 0;
+    }).map(node => node.textContent));
+    assert.deepEqual(expected.filter(name => !rendered.includes(name)), [], label + ': every city name is rendered without hovering');
+    record(label, { regions: expected.length });
+  };
   try {
     const menus = (await request('GET', '/menu/getMenus')).data;
     const category = menus.find(menu => menu.menuLists.some(item => item.targetUrl === '/map'));
@@ -96,12 +106,16 @@ module.exports = async ({ page, api, artifacts }) => {
     const detailedView = await state();
     sameView(pendingView, detailedView); assert.equal(detailedView.regions.length, 370);
     assert.equal(detailedView.series, 1);
+    assert.ok(detailedView.zoom >= 3 && detailedView.zoom < 4.5);
+    await cityLabels('all city labels appear immediately at the city-level zoom threshold without hovering');
+    await screenshot('city-labels-threshold-desktop');
     assert.equal(requests.filter(url => url.endsWith('/440000.json')).length, 2);
     const downloadCount = requests.length;
     await page.getByRole('button', { name: '缩小', exact: true }).click();
     await page.locator('.map-page[data-map-level="province"]').waitFor();
     assert.deepEqual((await state()).center, detailedView.center);
     await page.getByRole('button', { name: '放大', exact: true }).click(); await cityReady();
+    await cityLabels('all city labels reappear after crossing back from province level');
     assert.equal(requests.length, downloadCount, 'City data is reused across threshold crossings');
     record('continuous zoom retains center, zoom and marker pixel position; failed details retain the map and retry; boundary files load lazily and are cached', { requests: downloadCount, regions: detailedView.regions.length });
     await page.unroute(subdivisionUrl);
@@ -180,7 +194,12 @@ module.exports = async ({ page, api, artifacts }) => {
         await page.setViewportSize({ width, height }); await page.goto(origin + '/map'); await ready();
         await page.waitForFunction(value => document.documentElement.dataset.theme === value, mode);
         await layout(mode + '-' + width + ' national map');
-        await province('广东省'); await city('广州市'); await cityReady(); await settle();
+        await province('广东省'); await cityReady();
+        assert.equal((await state()).zoom, 4);
+        await cityLabels(mode + '-' + width + ' all city labels at province positioning zoom');
+        if (width === 390) await screenshot('city-labels-threshold-' + mode + '-' + width);
+        await city('广州市'); await cityReady(); await settle();
+        await cityLabels(mode + '-' + width + ' all city labels after further zooming');
         await layout(mode + '-' + width + ' continuously zoomed city map');
         await openList(); await page.getByRole('button', { name: '编辑 广州办公室', exact: true }).click(); await editor.waitFor();
         await page.waitForFunction(() => !document.querySelector('.dialog-fade-enter-active'));
@@ -192,6 +211,7 @@ module.exports = async ({ page, api, artifacts }) => {
         await editor.getByRole('button', { name: '取消', exact: true }).click(); await editor.waitFor({ state: 'hidden' });
         if (width === 390 || width === 1366) await screenshot('city-map-' + mode + '-' + width);
         await page.setViewportSize({ width: width + 20, height: height + 15 }); await layout(mode + '-' + width + ' live resize');
+        await cityLabels(mode + '-' + width + ' city labels survive live resize');
       }
     }
     await page.getByRole('button', { name: '返回收藏', exact: true }).click(); await page.waitForURL(url => url.pathname === '/home');

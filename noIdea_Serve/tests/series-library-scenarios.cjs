@@ -31,9 +31,9 @@ module.exports = async ({ page, api, artifacts }) => {
   assert.equal((await request('PATCH', endpoint, { watchStatus: 'invalid' })).status, 400);
   await Promise.all([request('PATCH', endpoint, { item, favorite: true }), request('PATCH', endpoint, { item, watchStatus: 'want' })]);
   let status = (await request('GET', '/series/library/status')).body.data;
-  assert.deepEqual(status.counts, { all: 1, favorite: 1, want: 1, watching: 0 });
+  assert.deepEqual(status.counts, { all: 1, favorite: 1, want: 1, watching: 0, watched: 0 });
   await request('PATCH', endpoint, { favorite: false });
-  assert.deepEqual((await request('GET', '/series/library/status')).body.data.counts, { all: 1, favorite: 0, want: 1, watching: 0 });
+  assert.deepEqual((await request('GET', '/series/library/status')).body.data.counts, { all: 1, favorite: 0, want: 1, watching: 0, watched: 0 });
   await request('PATCH', endpoint, { watchStatus: 'none' });
   assert.equal((await request('GET', '/series/library')).body.data.total, 0);
   await request('PATCH', endpoint, { item, favorite: true, watchStatus: 'want' });

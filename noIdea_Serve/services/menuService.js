@@ -1,4 +1,10 @@
 const { User, Menu, MenuList, sequelize } = require('../models');
+const { FEATURES, effectivePermissions } = require('./featurePermissions');
+const visibleBookmark = (bookmark, permissions) => {
+  const path = bookmark.targetUrl?.split(/[?#]/)[0].replace(/\/+$/, '').toLowerCase();
+  const feature = FEATURES.find(item => item.path.toLowerCase() === path);
+  return !feature || permissions[feature.key].view;
+};
 const fail = (message, status = 400) => { const e = new Error(message); e.status = status; throw e; };
 const id = value => { const n = Number(value); if (!Number.isSafeInteger(n) || n <= 0) fail('无效的记录 ID'); return n; };
 const title = value => { if (typeof value !== 'string' || !value.trim() || value.length > 255) fail('名称不能为空且不能超过255字符'); return value.trim(); };
@@ -76,14 +82,15 @@ exports.reorderMenus = (values, userId) => sequelize.transaction(async transacti
   for (const menu of menus) await menu.update({ sort_order: ids.indexOf(menu.id) + 1 }, { transaction });
 });
 exports.getAllMenuItems = async userId => {
-  const admin = await isAdmin(userId);
+  const user = await User.findByPk(userId);
+  const admin = user?.role === 'admin', permissions = effectivePermissions(user);
   const menus = await Menu.findAll({
   where: { user_id: userId }, include: [{ model: MenuList, as: 'menuLists' }],
   order: [['sort_order', 'ASC'], ['id', 'ASC'], [{ model: MenuList, as: 'menuLists' }, 'order', 'ASC']],
   });
-  return menus.map(menu => ({ ...menu.toJSON(), can_edit: admin || !menu.is_locked,
-    can_delete: admin || (!menu.is_locked && !menu.menuLists.some(item => item.is_locked)),
-    menuLists: menu.menuLists.map(item => publicBookmark(item, admin)) }));
+  return menus.map(menu => ({ ...menu.toJSON(), can_edit: permissions.home.edit && (admin || !menu.is_locked),
+    can_delete: permissions.home.edit && (admin || (!menu.is_locked && !menu.menuLists.some(item => item.is_locked))),
+    menuLists: menu.menuLists.filter(item => visibleBookmark(item, permissions)).map(item => ({ ...publicBookmark(item, admin), can_edit: permissions.home.edit && (admin || !item.is_locked) })) }));
 };
 exports.createMenuItem = (value, userId) => sequelize.transaction(async transaction => {
   await User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
@@ -107,8 +114,8 @@ exports.updateMenuItem = (menuId, value, userId) => sequelize.transaction(async 
 });
 exports.getSubMenus = async (menuId, userId) => {
   await ownedMenu(menuId, userId);
-  const admin = await isAdmin(userId);
-  return (await MenuList.findAll({ where: { menu_id: id(menuId) }, order: [['order', 'ASC']] })).map(item => publicBookmark(item, admin));
+  const user = await User.findByPk(userId), permissions = effectivePermissions(user), admin = user?.role === 'admin';
+  return (await MenuList.findAll({ where: { menu_id: id(menuId) }, order: [['order', 'ASC']] })).filter(item => visibleBookmark(item, permissions)).map(item => ({ ...publicBookmark(item, admin), can_edit: permissions.home.edit && (admin || !item.is_locked) }));
 };
 exports.createSubMenu = (menuId, data, userId) => sequelize.transaction(async transaction => {
   const values = bookmarkData(data);

@@ -4,13 +4,13 @@
       <el-button
         type="primary"
         :icon="Search"
-        :loading="busy"
+        :loading="busy || searching"
         :disabled="disabled"
         @click="discover"
         >自动查找片源</el-button
       >
       <span class="discovery-hint" role="status">{{
-        busy
+        busy || searching
           ? '正在搜索、核对作品并保存分集…'
           : `个人片源库 · 已保存 ${result?.sources.length || 0} 条线路`
       }}</span>
@@ -69,7 +69,9 @@
               rel="noopener noreferrer"
               :aria-label="`查看${candidate.title}来源`"
           /></el-tooltip>
-          <el-button :disabled="busy" @click="confirm(candidate.id)">确认加入</el-button>
+          <el-button :disabled="busy || disabled" @click="confirm(candidate.id)"
+            >确认加入</el-button
+          >
         </div>
       </div>
     </div>
@@ -77,21 +79,25 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import { Search, TopRight } from '@element-plus/icons-vue';
 import {
   confirmSeriesSource,
   discoverSeriesSources,
-  fetchSeriesDiscovery,
   type SeriesDiscovery,
   type SeriesItem,
 } from '@/api/series';
 import { getErrorMessage } from '@/utils/errors';
 
-const props = defineProps<{ item: SeriesItem; disabled: boolean }>();
-const emit = defineEmits<{ saved: [] }>();
-const result = ref<SeriesDiscovery | null>(null),
-  busy = ref(false),
+const props = defineProps<{
+  item: SeriesItem;
+  disabled: boolean;
+  searching: boolean;
+  result: SeriesDiscovery | null;
+}>();
+const emit = defineEmits<{ saved: [data: SeriesDiscovery] }>();
+const result = computed(() => props.result);
+const busy = ref(false),
   error = ref('');
 const pending = computed(
   () => result.value?.candidates.filter((candidate) => candidate.status === 'review') || [],
@@ -103,22 +109,19 @@ const inlineCount = computed(
     ).length || 0,
 );
 let controller: AbortController | undefined;
-async function run(action: 'load' | 'discover' | 'confirm', candidateId = '') {
+async function run(action: 'discover' | 'confirm', candidateId = '') {
   controller?.abort();
   const request = new AbortController();
   controller = request;
-  busy.value = action !== 'load';
+  busy.value = true;
   error.value = '';
   try {
     const data =
-      action === 'load'
-        ? await fetchSeriesDiscovery(props.item.id, request.signal)
-        : action === 'discover'
-          ? await discoverSeriesSources(props.item, request.signal)
-          : await confirmSeriesSource(props.item, candidateId, request.signal);
+      action === 'discover'
+        ? await discoverSeriesSources(props.item, request.signal)
+        : await confirmSeriesSource(props.item, candidateId, request.signal);
     if (request.signal.aborted) return;
-    result.value = data;
-    if (action !== 'load') emit('saved');
+    emit('saved', data);
   } catch (cause) {
     if (!request.signal.aborted)
       error.value = getErrorMessage(cause, '片源暂时无法读取，可重新查找；已保存结果保留。');
@@ -128,7 +131,6 @@ async function run(action: 'load' | 'discover' | 'confirm', candidateId = '') {
 }
 const discover = () => void run('discover');
 const confirm = (id: string) => void run('confirm', id);
-onMounted(() => void run('load'));
 onBeforeUnmount(() => controller?.abort());
 </script>
 

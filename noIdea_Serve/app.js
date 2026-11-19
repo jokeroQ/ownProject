@@ -2,7 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const { createServer: createHttpServer } = require('node:http');
 const { sequelize, User, Menu, MenuList, Session, BookmarkTemplate, UserTheme, UserFlowchart, ChatConversation, ChatMember, ChatMessage } = require('./models');
-const { requireAuth, requireAdmin } = require('./middleware/auth');
+const { requireAuth, requireAdmin, requireFeature } = require('./middleware/auth');
 const { attachChatSocket } = require('./realtime/chatSocket');
 const app = express();
 app.use(cors());
@@ -10,16 +10,17 @@ app.use('/api/flowchart', express.json({ limit: '256kb' }));
 app.use(express.json());
 app.use('/api/users', require('./routes/userRoutes'));
 app.use('/api/admin/users', requireAuth, requireAdmin, require('./routes/adminUserRoutes'));
-app.use('/api/menu', requireAuth, require('./routes/menuRoutes'));
+app.use('/api/menu', requireAuth, requireFeature('home', req => ['GET', 'HEAD'].includes(req.method) || req.path === '/metadata'), require('./routes/menuRoutes'));
 app.use('/api/theme', requireAuth, require('./routes/themeRoutes'));
-app.use('/api/dinner', requireAuth, require('./routes/dinnerRoutes'));
-app.use('/api/todos', requireAuth, require('./routes/todoRoutes'));
-app.use('/api/reports', requireAuth, require('./routes/reportRoutes'));
-app.use('/api/questions', requireAuth, require('./routes/questionRoutes'));
-app.use('/api/translation', requireAuth, require('./routes/translationRoutes'));
-app.use('/api/series', requireAuth, require('./routes/seriesRoutes'));
-app.use('/api/flowchart', requireAuth, require('./routes/flowchartRoutes'));
-app.use('/api/chat', requireAuth, require('./routes/chatRoutes'));
+app.use('/api/dinner', requireAuth, requireFeature('dinner'), require('./routes/dinnerRoutes'));
+app.use('/api/todos', requireAuth, requireFeature('todos'), require('./routes/todoRoutes'));
+app.use('/api/reports', requireAuth, requireFeature('reports'), require('./routes/reportRoutes'));
+app.use('/api/questions', requireAuth, requireFeature('questions'), require('./routes/questionRoutes'));
+app.use('/api/translation', requireAuth, requireFeature('translation'), require('./routes/translationRoutes'));
+// Source lookup and its cache are part of reading; personal library changes require edit.
+app.use('/api/series', requireAuth, requireFeature('series', req => ['GET', 'HEAD'].includes(req.method) || (req.method === 'POST' && req.path.startsWith('/playback'))), require('./routes/seriesRoutes'));
+app.use('/api/flowchart', requireAuth, requireFeature('flowchart'), require('./routes/flowchartRoutes'));
+app.use('/api/chat', requireAuth, requireFeature('chat', req => ['GET', 'HEAD'].includes(req.method) || (req.method === 'PUT' && /^\/conversations\/\d+\/read$/.test(req.path))), require('./routes/chatRoutes'));
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
   const status = error.status || 500;
@@ -37,7 +38,7 @@ function createServer() {
 async function start() {
   await sequelize.authenticate();
   try {
-    await User.findOne({ attributes: ['id', 'role'] });
+    await User.findOne({ attributes: ['id', 'role', 'feature_permissions'] });
     await Menu.findOne({ attributes: ['id', 'is_locked'] });
     await MenuList.findOne({ attributes: ['id', 'is_locked'] });
   } catch { throw new Error('权限字段未就绪，请执行 npm run migrate:permissions'); }

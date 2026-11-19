@@ -38,6 +38,7 @@ declare module 'vue' {
     ElSelect: typeof import('element-plus/es')['ElSelect']
     ElSwitch: typeof import('element-plus/es')['ElSwitch']
     ElTooltip: typeof import('element-plus/es')['ElTooltip']
+    FeatureAccessHint: typeof import('./components/permissions/FeatureAccessHint.vue')['default']
     GradientBackground: typeof import('./components/background/GradientBackground.vue')['default']
     HomeSearch: typeof import('./components/navigation/HomeSearch.vue')['default']
     IEpBack: typeof import('~icons/ep/back')['default']

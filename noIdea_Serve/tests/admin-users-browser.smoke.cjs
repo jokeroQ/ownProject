@@ -151,8 +151,8 @@ async function main() {
       }) };
     });
     assert.ok(geometry.fields.length >= 2 && geometry.fields.every(field => Math.abs(field.height - 40) <= 1), `${label}: input wrappers and role select must be 40px high`);
-    assert.ok(geometry.fields.every(field => Math.abs(field.labelWidth - 80) <= 1 && Math.abs(field.labelCenter - field.controlCenter) <= 1 && field.labelRight < field.controlLeft),
-      `${label}: 80px labels and controls must share a row and vertical center, with a gap after the label text`);
+    assert.ok(geometry.fields.every(field => Math.abs(field.labelWidth - geometry.fields[0].labelWidth) <= 1 && Math.abs(field.labelCenter - field.controlCenter) <= 1 && field.labelRight < field.controlLeft),
+      `${label}: shared label columns and controls must share a row and vertical center, with a gap after the label text`);
     assert.ok(geometry.fields.every(field => Math.abs(field.labelLeft - geometry.fields[0].labelLeft) <= 1 && Math.abs(field.controlLeft - geometry.fields[0].controlLeft) <= 1),
       `${label}: labels and controls must each have consistent left edges`);
     assert.equal(geometry.footer.length, 2, `${label}: both footer actions must be present`);
@@ -308,12 +308,10 @@ async function main() {
       if (viewport.width > 900) return;
       const card = row(id), container = adminPage.locator('[data-admin-list]');
       await card.scrollIntoViewIfNeeded();
+      await container.evaluate(element => { element.scrollLeft = 0; });
       const scroll = await container.evaluate(element => ({ left: element.scrollLeft, width: element.clientWidth, scrollWidth: element.scrollWidth }));
-      assert.equal(scroll.left, 0, 'Mobile user cards should not require horizontal scrolling');
-      assert.ok(scroll.scrollWidth <= scroll.width + 1, 'Mobile card list must fit its own width');
-      // Check all three together after one vertical scroll. Checking each with a click
-      // would auto-scroll the table and could hide the name while exposing its actions.
-      const controls = [card.locator('[data-admin-user-name]'), card.locator('[data-admin-edit]'), card.locator('[data-admin-reset-password]')];
+      assert.ok(scroll.scrollWidth > scroll.width, '窄屏表格在自身容器中横向滚动');
+      const controls = [card.locator('[data-admin-edit]'), card.locator('[data-admin-reset-password]')];
       for (const control of controls) {
         const visible = await control.evaluate(element => {
           const bounds = element.getBoundingClientRect();
@@ -321,13 +319,14 @@ async function main() {
           return bounds.width > 0 && bounds.height > 0 && bounds.left >= -1 && bounds.right <= innerWidth + 1 &&
             bounds.top >= -1 && bounds.bottom <= innerHeight + 1 && !!target && (target === element || element.contains(target));
         });
-        assert.ok(visible, 'Mobile user name, edit and password-reset controls must be visible together without horizontal scrolling or overlays');
+        assert.ok(visible, '操作列固定在容器右侧，编辑和密码按钮保持可见');
       }
-      results.push({ check: `mobile card name and actions together ${viewport.width}x${viewport.height}`, passed: true, scroll });
+      results.push({ check: `contained table and sticky actions ${viewport.width}x${viewport.height}`, passed: true, scroll });
     };
     const openEdit = async id => { await row(id).locator('[data-admin-edit]').click(); await adminPage.locator('#admin-edit-username').waitFor(); };
     const openRoleMenu = async label => {
-      const dialog = adminPage.getByRole('dialog').last();
+      const dialog = adminPage.getByRole('dialog', { name: '编辑用户', exact: true });
+      await dialog.waitFor();
       assert.equal(await dialog.locator('select').count(), 0, 'The edit dialog must not contain a native role select');
       const select = dialog.locator('.el-select');
       assert.equal(await select.count(), 1, 'Role selection must use the ElementPlus select component');
@@ -366,9 +365,17 @@ async function main() {
       assert.equal((await select.locator('.el-select__placeholder').innerText()).trim(), label, 'The chosen role must be shown in the styled control');
     };
     const saveEdit = async (id, expected = 200) => {
-      const responsePromise = adminPage.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith(`/api/admin/users/${id}`));
-      await adminPage.locator('[data-admin-save]').click();
-      const response = await responsePromise; assert.equal(response.status(), expected); return response.json();
+      const [response] = await Promise.all([
+        adminPage.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith(`/api/admin/users/${id}`), { timeout: 20000 }),
+        adminPage.locator('[data-admin-save]').click(),
+      ]);
+      assert.equal(response.status(), expected);
+      if (expected >= 400) {
+        const notice = adminPage.getByRole('dialog', { name: '请求失败', exact: true });
+        await notice.getByRole('button', { name: '知道了', exact: true }).click();
+        await notice.waitFor({ state: 'hidden' });
+      }
+      return response.json();
     };
     const closeDialog = async () => {
       const cancel = adminPage.getByRole('dialog').last().getByRole('button', { name: '取消', exact: true });
@@ -462,7 +469,7 @@ async function main() {
       await reachable(adminPage.locator('[data-admin-password-save]'), 'Save reset password');
       await screenshot(adminPage, `admin-users-password-${viewport.width}x${viewport.height}`); await closeDialog();
     }
-    passed('五种尺寸列表与两类弹窗无横向溢出，手机用户卡片的名称和操作同屏可达');
+    passed('五种尺寸列表与两类弹窗无页面横向溢出，窄屏表格内部滚动且操作列固定可达');
 
     for (const viewport of [visualViewports[0], visualViewports[4]]) {
       await adminPage.setViewportSize(viewport);
@@ -497,6 +504,9 @@ async function main() {
         await screenshot(adminPage, `admin-users-loading-${viewport.width}x${viewport.height}`);
         releaseResponse();
         await adminPage.locator('[data-admin-list-error]').waitFor();
+        const failureNotice = adminPage.getByRole('dialog', { name: '请求失败', exact: true });
+        await failureNotice.getByRole('button', { name: '知道了', exact: true }).click();
+        await failureNotice.waitFor({ state: 'hidden' });
         assert.equal(await adminPage.locator('[data-admin-user]').count(), 0, 'Failed requests must not leave stale account rows visible');
         await layout(adminPage, `error state ${viewport.width}x${viewport.height}`);
         await reachable(adminPage.locator('[data-admin-retry]'), 'Retry failed user list');
@@ -534,7 +544,7 @@ async function main() {
     await request(adminToken, 'PUT', '/theme', { ...theme, mode: 'light' });
     await adminPage.reload(); await adminPage.locator('[data-admin-user]').first().waitFor();
     await adminPage.waitForFunction(() => document.documentElement.dataset.theme === 'light');
-    passed('暗色主题在五种尺寸保持列表可读、卡片操作同屏可达且无横向溢出');
+    passed('暗色主题在五种尺寸保持表格可读、固定操作列可达且无页面横向溢出');
 
     await adminPage.setViewportSize({ width: 1366, height: 768 }); await search('cara', cara.id); await openEdit(cara.id);
     await adminPage.locator('#admin-edit-username').fill('cara-renamed-admin'); await adminPage.locator('#admin-edit-email').fill('cara-renamed-admin@example.test');

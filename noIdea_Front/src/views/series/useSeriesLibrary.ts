@@ -26,6 +26,7 @@ export function useSeriesLibrary() {
       favorite: entries.filter((item) => item.favorite).length,
       want: entries.filter((item) => item.watchStatus === 'want').length,
       watching: entries.filter((item) => item.watchStatus === 'watching').length,
+      watched: entries.filter((item) => item.watchStatus === 'watched').length,
     } satisfies Record<SeriesList, number>;
   });
   const state = (id: string): SeriesLibraryState =>
@@ -69,15 +70,17 @@ export function useSeriesLibrary() {
       ElMessage.success(
         remove
           ? '已从片单移除'
-          : patch.watchStatus === 'watching'
-            ? '已标记为正在观看'
-            : patch.watchStatus === 'want'
-              ? '已加入想看'
-              : patch.favorite === true
-                ? '已收藏'
-                : patch.favorite === false
-                  ? '已取消收藏'
-                  : '已清除观看状态',
+          : patch.watchStatus === 'watched'
+            ? '已标记为已看完'
+            : patch.watchStatus === 'watching'
+              ? '已标记为正在观看'
+              : patch.watchStatus === 'want'
+                ? '已加入想看'
+                : patch.favorite === true
+                  ? '已收藏'
+                  : patch.favorite === false
+                    ? '已取消收藏'
+                    : '已清除观看状态',
       );
     } catch (error) {
       if (active) showErrorMessage(error, '片单保存失败，请重试');

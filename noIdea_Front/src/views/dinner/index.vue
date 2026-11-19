@@ -5,9 +5,14 @@
         <PageBackButton @click="goBack" />
         <div class="app-page__heading">
           <h1 class="app-page__title">今晚吃什么</h1>
+          <FeatureAccessHint />
           <p class="app-page__description">把纠结交给转盘，把好心情留给晚餐。</p>
         </div>
-        <el-button :icon="Edit" :disabled="loading || spinning || !!error" @click="openEditor"
+        <el-button
+          v-edit-access="'dinner'"
+          :icon="Edit"
+          :disabled="loading || spinning || !!error"
+          @click="openEditor"
           >编辑选项</el-button
         >
       </header>
@@ -128,7 +133,9 @@
         </div>
         <template #footer
           ><el-button :disabled="saving" @click="editing = false">取消</el-button
-          ><el-button type="primary" :loading="saving" @click="save">保存选项</el-button></template
+          ><el-button v-edit-access="'dinner'" type="primary" :loading="saving" @click="save"
+            >保存选项</el-button
+          ></template
         >
       </el-dialog>
     </div>
@@ -142,6 +149,11 @@ import PageBackButton from '@/components/navigation/PageBackButton.vue';
 import apiClient from '@/api/apiClient';
 import { getErrorMessage, showErrorMessage } from '@/utils/errors';
 import { ElMessage } from 'element-plus';
+import { useFeatureAccess } from '@/utils/featureAccess';
+const { canEdit } = useFeatureAccess('dinner');
+
+import FeatureAccessHint from '@/components/permissions/FeatureAccessHint.vue';
+
 defineOptions({ name: 'DinnerWheelPage' });
 const router = useRouter(),
   route = useRoute();
@@ -198,6 +210,7 @@ function openEditor() {
   editing.value = true;
 }
 async function save() {
+  if (!canEdit.value) return;
   const values = draft.value.map((value) => value.trim());
   if (
     values.length < 2 ||

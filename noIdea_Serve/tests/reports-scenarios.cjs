@@ -2,6 +2,24 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { readWorkbook, sheetRows, readDocument } = require('./report-export-files.cjs');
+function clipboardProbe() {
+  window.__reportCopyMode = 'native'; window.__reportCopiedText = null;
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => {
+    if (window.__reportCopyMode !== 'native') throw new Error('Clipboard permission denied');
+    window.__reportCopiedText = text;
+  } } });
+  const original = document.execCommand;
+  document.execCommand = function(command, ...args) {
+    if (command === 'copy' && window.__reportCopyMode !== 'native') {
+      if (window.__reportCopyMode === 'failed') return false;
+      const field = document.activeElement;
+      window.__reportCopiedText = field instanceof HTMLTextAreaElement
+        ? field.value.slice(field.selectionStart, field.selectionEnd) : document.getSelection()?.toString() || '';
+      return Boolean(window.__reportCopiedText);
+    }
+    return original.call(this, command, ...args);
+  };
+}
 module.exports = async ({ page, api, artifacts }) => {
   page.setDefaultTimeout(20000);
   const errors = []; page.on('pageerror', error => { errors.push(error.message); console.error('Report runtime:', error.message); });
@@ -18,6 +36,13 @@ module.exports = async ({ page, api, artifacts }) => {
   // Warm the lazily imported date-picker before checking SPA navigation. A cold Vite
   // optimizer can reload the document when it first discovers this dependency.
   const origin = new URL(page.url()).origin;
+  await page.addInitScript(clipboardProbe);
+  const copied = async (target, button, expected, keyboard = false) => {
+    await target.evaluate(() => { window.__reportCopiedText = null; });
+    if (keyboard) { await button.focus(); await target.keyboard.press('Enter'); } else await button.click();
+    await target.waitForFunction(() => typeof window.__reportCopiedText === 'string');
+    assert.equal(await target.evaluate(() => window.__reportCopiedText), expected);
+  };
   await page.goto(origin + '/reports');
   await page.getByText('从今天的第一份记录开始', { exact: true }).waitFor();
   await page.goto(origin + '/home');
@@ -39,6 +64,8 @@ module.exports = async ({ page, api, artifacts }) => {
   };
   let editor = await openNew();
   assert.ok(await editor.getByRole('button', { name: '保存', exact: true }).isDisabled());
+  assert.ok(await editor.getByRole('button', { name: '复制完成工作', exact: true }).isDisabled());
+  assert.ok(await editor.getByRole('button', { name: '复制后续计划', exact: true }).isDisabled());
   await setDate(editor, '报告日期', '2026-10-29');
   await editor.getByRole('textbox', { name: '完成工作', exact: true }).fill('完成日报功能联调\n中文,"引号"与多行内容');
   await editor.getByRole('textbox', { name: '后续计划', exact: true }).fill('继续检查手机页面');
@@ -48,9 +75,30 @@ module.exports = async ({ page, api, artifacts }) => {
   const first = (await request('GET', '/reports')).body.data.items[0];
   assert.equal(first.startDate, '2026-10-29');
   await page.reload(); await settle();
+  const copyWrites = [];
+  const observeCopyWrites = req => { if (new URL(req.url()).pathname.startsWith('/api/reports') && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method())) copyWrites.push(req.method()); };
+  page.on('request', observeCopyWrites);
+  const firstRow = page.locator(`[data-report-id="${first.id}"]`);
+  await copied(page, firstRow.getByRole('button', { name: '复制2026-10-29日报完成工作', exact: true }), first.accomplishments, true);
+  await copied(page, firstRow.getByRole('button', { name: '复制2026-10-29日报后续计划', exact: true }), first.plans);
+  assert.equal(await page.getByRole('dialog', { name: '编辑报告', exact: true }).count(), 0, '复制不打开编辑弹窗');
   await page.getByRole('button', { name: '编辑2026-10-29日报', exact: true }).click();
   editor = page.getByRole('dialog', { name: '编辑报告', exact: true });
   assert.equal(await editor.getByRole('textbox', { name: '完成工作', exact: true }).inputValue(), first.accomplishments);
+  const unsavedPlan = '  未保存计划\n继续处理，保留首尾空格  ';
+  await editor.getByRole('textbox', { name: '后续计划', exact: true }).fill(unsavedPlan);
+  await copied(page, editor.getByRole('button', { name: '复制后续计划', exact: true }), unsavedPlan);
+  await page.evaluate(() => { window.__reportCopyMode = 'fallback'; });
+  await copied(page, editor.getByRole('button', { name: '复制完成工作', exact: true }), first.accomplishments);
+  await page.evaluate(() => { window.__reportCopyMode = 'failed'; });
+  await editor.getByRole('button', { name: '复制后续计划', exact: true }).click();
+  await page.getByText('复制失败，请选中文字后手动复制。', { exact: true }).waitFor();
+  assert.equal(await editor.getByRole('textbox', { name: '后续计划', exact: true }).inputValue(), unsavedPlan);
+  assert.deepEqual(copyWrites, [], '复制成功、失败及草稿复制均不写入报告');
+  page.off('request', observeCopyWrites);
+  assert.equal((await request('GET', '/reports')).body.data.items[0].plans, first.plans);
+  await page.evaluate(() => { window.__reportCopyMode = 'native'; });
+  console.log('PASS: 完成工作/后续计划快捷复制、键盘操作、草稿原文含换行空格、剪贴板降级与失败提示，复制不触发保存');
   await editor.getByRole('textbox', { name: '后续计划', exact: true }).fill('未保存的修改');
   await editor.getByRole('button', { name: '取消', exact: true }).click();
   const discard = page.getByRole('dialog', { name: '放弃修改', exact: true });
@@ -94,6 +142,7 @@ module.exports = async ({ page, api, artifacts }) => {
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await editor.waitFor({ state: 'hidden' }); await settle();
   await page.getByRole('button', { name: '编辑2026-10-26周报', exact: true }).waitFor();
+  await copied(page, page.getByRole('button', { name: '复制2026-10-26周报后续计划', exact: true }), '=SUM(1,2)');
   console.log('PASS: 保存错误保留输入、重试成功、重复日期冲突反馈及周报周一归档');
 
   const from = page.getByRole('combobox', { name: '筛选开始日期', exact: true }), to = page.getByRole('combobox', { name: '筛选结束日期', exact: true });
@@ -171,6 +220,9 @@ module.exports = async ({ page, api, artifacts }) => {
   };
   assert.equal((await request('PUT', `/reports/${fullReport.id}`, longContent)).status, 200);
   await page.getByRole('button', { name: '刷新报告', exact: true }).click(); await settle();
+  const longRow = page.locator(`[data-report-id="${fullReport.id}"]`);
+  await copied(page, longRow.getByRole('button', { name: '复制2026-09-22日报完成工作', exact: true }), longContent.accomplishments);
+  await copied(page, longRow.getByRole('button', { name: '复制2026-09-22日报后续计划', exact: true }), longContent.plans);
   await page.getByRole('button', { name: '查看2026-09-22日报完整内容', exact: true }).click();
   editor = page.getByRole('dialog', { name: '编辑报告', exact: true });
   for (const [label, field] of [['完成工作', 'accomplishments'], ['后续计划', 'plans'], ['问题备注', 'blockers']]) assert.equal(await editor.getByRole('textbox', { name: label, exact: true }).inputValue(), longContent[field]);
@@ -227,6 +279,25 @@ module.exports = async ({ page, api, artifacts }) => {
   assert.ok(await page.locator('.el-select-dropdown .el-scrollbar__bar').evaluateAll(nodes => nodes.length > 0 && nodes.every(node => getComputedStyle(node).display === 'none')));
   await page.getByRole('option', { name: '周报', exact: true }).click();
   await editor.getByRole('button', { name: '取消', exact: true }).click(); await discard.getByRole('button', { name: '放弃修改', exact: true }).click(); await editor.waitFor({ state: 'hidden' });
+  const bob = await User.findOne({ where: { username: 'browser-bob' } });
+  await UserReport.create({ user_id: bob.id, type: 'daily', period_start: '2026-10-28', period_end: '2026-10-28', accomplishments: '只读报告完整内容\n第二行', plans: '', blockers: '' });
+  assert.equal((await request('PUT', `/admin/users/${bob.id}/permissions`, { permissions: { reports: { view: true, edit: false } } })).status, 200);
+  const bobLogin = (await request('POST', '/users/login', { username: 'browser-bob', password: 'browser-password' })).body;
+  const readOnlyContext = await page.context().browser().newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    await readOnlyContext.addInitScript(({ token, user }) => { localStorage.setItem('token', token); localStorage.setItem('user', JSON.stringify(user)); }, { token: bobLogin.token, user: bobLogin.user });
+    await readOnlyContext.addInitScript(clipboardProbe);
+    const readOnlyPage = await readOnlyContext.newPage();
+    await readOnlyPage.goto(origin + '/reports');
+    await readOnlyPage.getByText('当前功能仅可查看，编辑权限由管理员设置。', { exact: true }).waitFor();
+    await copied(readOnlyPage, readOnlyPage.getByRole('button', { name: '复制2026-10-28日报完成工作', exact: true }), '只读报告完整内容\n第二行');
+    assert.ok(await readOnlyPage.getByRole('button', { name: '复制2026-10-28日报后续计划', exact: true }).isDisabled());
+    await readOnlyPage.getByRole('button', { name: '查看2026-10-28日报完整内容', exact: true }).click();
+    const readOnlyEditor = readOnlyPage.getByRole('dialog', { name: '编辑报告', exact: true });
+    await copied(readOnlyPage, readOnlyEditor.getByRole('button', { name: '复制完成工作', exact: true }), '只读报告完整内容\n第二行');
+    assert.ok(await readOnlyEditor.getByRole('button', { name: '保存', exact: true }).isDisabled());
+  } finally { await readOnlyContext.close(); }
+  console.log('PASS: 长文本完整复制、周报文本不改写、空计划禁用、只读账号列表及弹窗可复制且无保存权限');
   await page.getByRole('button', { name: '返回收藏', exact: true }).click();
   await page.waitForURL(url => url.pathname === '/home' && url.searchParams.get('category') === String(category.id));
   assert.equal(errors.length, 0, errors.join('\n'));

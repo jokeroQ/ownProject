@@ -5,6 +5,7 @@
         <PageBackButton @click="goBack" />
         <div class="flow-heading app-page__heading">
           <h1 class="app-page__title">我的流程图</h1>
+          <FeatureAccessHint />
           <p class="app-page__description">把想法连成清晰的步骤</p>
         </div>
         <span
@@ -22,6 +23,7 @@
           }}</span
         >
         <el-button
+          v-edit-access="'flowchart'"
           class="save-button"
           type="primary"
           :icon="Check"
@@ -40,6 +42,7 @@
         <div class="flow-toolbar app-panel" role="toolbar" aria-label="流程图工具栏">
           <div class="toolbar-group" role="group" aria-label="添加节点">
             <el-button
+              v-edit-access="'flowchart'"
               v-for="item in nodeTypes"
               :key="item.type"
               :icon="Plus"
@@ -56,6 +59,7 @@
               :trigger-keys="[]"
             >
               <el-button
+                v-edit-access="'flowchart'"
                 class="flow-icon-button app-icon-button"
                 :type="connecting ? 'primary' : 'default'"
                 :icon="Connection"
@@ -67,6 +71,7 @@
             <el-tooltip content="撤销" :show-after="250" :trigger-keys="[]">
               <span class="icon-tooltip-target"
                 ><el-button
+                  v-edit-access="'flowchart'"
                   class="flow-icon-button app-icon-button"
                   :icon="RefreshLeft"
                   aria-label="撤销"
@@ -77,6 +82,7 @@
             <el-tooltip content="重做" :show-after="250" :trigger-keys="[]">
               <span class="icon-tooltip-target"
                 ><el-button
+                  v-edit-access="'flowchart'"
                   class="flow-icon-button app-icon-button"
                   :icon="RefreshRight"
                   aria-label="重做"
@@ -115,7 +121,9 @@
           <div class="toolbar-group file-tools" role="group" aria-label="导入与导出">
             <el-button :icon="Download" @click="exportSvg">导出 SVG</el-button>
             <el-button :icon="Document" @click="exportJson">备份 JSON</el-button>
-            <el-button :icon="Upload" @click="fileInput?.click()">导入 JSON</el-button>
+            <el-button v-edit-access="'flowchart'" :icon="Upload" @click="fileInput?.click()"
+              >导入 JSON</el-button
+            >
           </div>
           <div class="toolbar-group inspector-tools">
             <el-tooltip
@@ -138,6 +146,7 @@
             </el-tooltip>
           </div>
           <input
+            v-edit-access="'flowchart'"
             ref="fileInput"
             type="file"
             accept=".json,application/json"
@@ -319,6 +328,7 @@
                   <label for="flow-label">{{ selectedNode ? '节点文字' : '连线文字' }}</label>
                   <el-input
                     id="flow-label"
+                    :readonly="!canEdit"
                     :model-value="selectedNode?.label ?? selectedEdge?.label"
                     type="textarea"
                     :rows="3"
@@ -330,7 +340,7 @@
                 </div>
               </div>
               <p v-if="selectedNode">可以从工具栏开启连线，然后依次点击两个节点。</p>
-              <el-button type="danger" plain @click="removeSelected">{{
+              <el-button v-edit-access="'flowchart'" type="danger" plain @click="removeSelected">{{
                 selectedNode ? '删除节点' : '删除连线'
               }}</el-button>
             </template>
@@ -380,6 +390,11 @@ import {
   type NodeType,
   type SavedFlowchart,
 } from './document';
+import { useFeatureAccess } from '@/utils/featureAccess';
+const { canEdit } = useFeatureAccess('flowchart');
+
+import FeatureAccessHint from '@/components/permissions/FeatureAccessHint.vue';
+
 const router = useRouter(),
   route = useRoute();
 const document = ref<FlowDocument>({ version: 1, nodes: [], edges: [] });
@@ -429,6 +444,7 @@ function remember(before = serialize()) {
   future.value = [];
 }
 function undo() {
+  if (!canEdit.value) return;
   labelEditId = '';
   const previous = past.value.pop();
   if (!previous) return;
@@ -439,6 +455,7 @@ function undo() {
   if (zoom.value === 'fit') fitCanvas();
 }
 function redo() {
+  if (!canEdit.value) return;
   labelEditId = '';
   const next = future.value.pop();
   if (!next) return;
@@ -487,6 +504,7 @@ async function load() {
   }
 }
 async function save() {
+  if (!canEdit.value) return;
   if (saving.value || loading.value || loadError.value) return;
   saving.value = true;
   try {
@@ -505,6 +523,7 @@ async function save() {
   }
 }
 function addNode(type: NodeType) {
+  if (!canEdit.value) return;
   if (document.value.nodes.length >= 100) {
     ElMessage.warning('最多添加100个节点');
     return;
@@ -534,6 +553,7 @@ function addNode(type: NodeType) {
   });
 }
 function toggleConnection() {
+  if (!canEdit.value) return;
   connecting.value = !connecting.value;
   connectionStart.value = '';
   if (connecting.value) inspectorOpen.value = false;
@@ -583,6 +603,7 @@ function point(event: PointerEvent) {
   return new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
 }
 function beginDrag(event: PointerEvent, node: FlowNode) {
+  if (!canEdit.value) return;
   if (event.button !== 0 || connecting.value) return;
   const location = point(event);
   if (!location || !canvas.value) return;
@@ -597,6 +618,7 @@ function beginDrag(event: PointerEvent, node: FlowNode) {
   canvas.value.setPointerCapture(event.pointerId);
 }
 function moveNode(event: PointerEvent) {
+  if (!canEdit.value) return;
   if (!drag || event.pointerId !== drag.pointer) return;
   const location = point(event),
     node = document.value.nodes.find((item) => item.id === drag?.id);
@@ -614,6 +636,7 @@ function labelLines(label: string) {
   return label.match(/.{1,10}/gu)?.slice(0, 4) || [''];
 }
 function updateLabel(value: string | number) {
+  if (!canEdit.value) return;
   const item = selectedNode.value || selectedEdge.value;
   if (!item) return;
   const label = String(value).slice(0, 64);
@@ -623,6 +646,7 @@ function updateLabel(value: string | number) {
   item.label = label;
 }
 function removeSelected() {
+  if (!canEdit.value) return;
   if (!selected.value) return;
   remember();
   document.value.nodes = document.value.nodes.filter((node) => node.id !== selected.value);
@@ -654,6 +678,7 @@ function exportSvg() {
   download(new XMLSerializer().serializeToString(copy), 'image/svg+xml', '我的流程图.svg');
 }
 async function importJson(event: Event) {
+  if (!canEdit.value) return;
   const input = event.target as HTMLInputElement,
     file = input.files?.[0];
   input.value = '';
@@ -930,7 +955,7 @@ onBeforeUnmount(() => {
   overflow: auto;
 }
 @media (max-width: 800px), (max-height: 600px) {
-  .flow-heading p {
+  .flow-heading .app-page__description {
     display: none;
   }
   .flow-toolbar {

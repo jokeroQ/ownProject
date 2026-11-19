@@ -113,6 +113,14 @@ function createPlaybackService({ request = requestProvider, publicRequest = fetc
         if (signal?.aborted) throw error;
         throw fail(error.status ? error.message : '片源接口连接失败，请检查服务后重试', error.status || 502);
       }
+    } else if (/^(cms360|cmslz):\d{1,12}$/.test(query.id) && env.SERIES_CMS_ENABLED !== '0') {
+      const provider = require('./seriesOnlineSearchService').PROVIDERS[query.id.split(':')[0]];
+      const externalId = query.id.split(':')[1];
+      const candidate = { id: require('node:crypto').createHash('sha256').update(`${provider}:${externalId}`).digest('hex').slice(0, 24), provider, externalId, title: query.title, year: query.year, season: require('./seriesDiscoveryProviders').seasonOf(query.title) || 1, label: require('./seriesCmsSources').CMS_SOURCES[provider].label };
+      try {
+        const source = await require('./seriesCmsSources').createCmsProviders({ request: publicRequest, env }).resolve(candidate, signal);
+        value = normalizeManifest({ id: query.id, sources: [source] }, query.id, env, now);
+      } catch (error) { if (signal?.aborted) throw error; throw fail('该在线片源暂时无法读取分集，请刷新或切换其他来源', 502); }
     } else if (/^bilibili:BV[a-zA-Z0-9]{10}$/.test(query.id)) {
       const bvid = query.id.split(':')[1];
       try {

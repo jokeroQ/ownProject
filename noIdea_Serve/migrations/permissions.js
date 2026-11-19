@@ -20,6 +20,8 @@ async function migratePermissions() {
       throw new Error('users.role 已存在但没有管理员，可能是首次权限迁移中断。请先在数据库核实用户身份并手动恢复一位管理员，再重跑迁移；不会自动提升 cara 或其他账号。');
     }
   }
+  const currentUsers = await qi.describeTable('users');
+  if (!currentUsers.feature_permissions) await qi.addColumn('users', 'feature_permissions', { type: DataTypes.JSON, allowNull: true });
   for (const table of ['menus', 'menulists']) {
     const fields = await qi.describeTable(table);
     if (!fields.is_locked) {

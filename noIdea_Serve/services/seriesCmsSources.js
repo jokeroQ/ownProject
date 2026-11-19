@@ -4,8 +4,11 @@ const { fetchJson } = require('./seriesService');
 // Public JSON endpoints published by their providers. No HTML players, parser
 // scripts, login cookies, or playback-page scraping are executed here.
 const CMS_SOURCES = {
-  cms360: { label: '360资源', api: 'https://360zyzz.com/api.php/provide/vod/', mediaDomains: ['maowushi.com', 'vod.360zyx.vip'] },
-  cmsLz: { label: '量子资源', api: 'https://cj.lziapi.com/api.php/provide/vod/', mediaDomains: ['lzcdn27.com', 'lzcdn33v1.com', 'lzv34.com', 'lz15uu.com', 'lfthirtytwo.com', 'cdnlz29.com', 'v.cdnlz14.com', 'v.lzcdn26.com'] },
+  cms360: { label: '360资源', api: 'https://360zyzz.com/api.php/provide/vod/', mediaDomains: ['maowushi.com', 'vod.360zyx.vip', 'vod.guoluche.com'] },
+  // Historical CDN hosts verified from the providers' own detail APIs. Keep
+  // exact hosts for old archives; do not accept arbitrary numbered domains.
+  cmsLz: { label: '量子资源', api: 'https://cj.lziapi.com/api.php/provide/vod/', mediaDomains: ['lzcdn27.com', 'lzcdn33v1.com', 'lzv34.com', 'lz15uu.com', 'lfthirtytwo.com', 'cdnlz29.com', 'v.cdnlz14.com', 'v.lzcdn26.com',
+    'vip1.lz-cdn5.com', 'v.cdnlz17.com', 'v.cdnlz19.com', 'v.cdnlz4.com', 'v.lzcdn25.com', 'v.lzcdn28.com', 'v.lzcdn31.com', 'v.cdnlz9.com', 'v.lzv22.com', 'v.cdnlz16.com', 'vip.lz-cdn14.com', 'vip.lz-cdn3.com', 'vip1.lz-cdn1.com'] },
 };
 const clean = value => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200) : '';
 function mediaUrl(value, provider) {
@@ -37,12 +40,12 @@ function parseEpisodes(row, provider, season = 1) {
   return candidates.sort((a, b) => b.length - a.length)[0] || [];
 }
 function createCmsProviders({ request = fetchJson, env = process.env } = {}) {
-  async function data(provider, params, signal) {
+  async function data(provider, params, signal, withPages = false) {
     const url = CMS_SOURCES[provider].api + '?' + new URLSearchParams({ ac: 'detail', ...params });
     const result = await request(url, { signal, timeoutMs: 8000 });
     if (signal?.aborted) throw new Error('已取消');
     if (result.code !== 1 || !Array.isArray(result.list)) throw new Error('采集源暂不可用');
-    return result.list;
+    return withPages ? result : result.list;
   }
   async function search(seed, signal) {
     if (env.SERIES_CMS_ENABLED === '0') return [];
@@ -54,20 +57,26 @@ function createCmsProviders({ request = fetchJson, env = process.env } = {}) {
     const results = await Promise.allSettled(Object.keys(CMS_SOURCES).map(async provider => {
       const found = new Map();
       let succeeded = false, lastError;
-      for (const term of terms) {
+      const queue = terms.map(term => ({ term, page: 1 }));
+      // Search aliases first, then continue relevant result pages if necessary.
+      // At most three requests per provider, rather than crawling its archive.
+      for (let index = 0; index < queue.length && index < 3; index++) {
+        const { term, page } = queue[index];
         try {
-          const rows = await data(provider, { wd: term }, signal);
+          const response = await data(provider, { wd: term, pg: String(page) }, signal, true);
+          const rows = response.list;
           succeeded = true;
           const candidates = rows.slice(0, 20).filter(row => /^\d+$/.test(String(row.vod_id)) && clean(row.vod_name) && !/电影解说|影视解说|预告|花絮/.test(row.vod_name)).map(row => {
             const externalId = String(row.vod_id);
             return { id: createHash('sha256').update(`${provider}:${externalId}`).digest('hex').slice(0, 24), provider, externalId,
               title: clean(row.vod_name), year: /^\d{4}$/.test(String(row.vod_year)) ? +row.vod_year : null,
-              season: require('./seriesDiscoveryProviders').seasonOf(row.vod_name) || 1, kind: /剧|动漫|动画|综艺/.test(row.type_name || '') ? 'tv' : /电影|片$/.test(row.type_name || '') ? 'movie' : null,
+              season: require('./seriesDiscoveryProviders').seasonOf(row.vod_name) || 1, kind: /动画片|电影|片$/.test(row.type_name || '') || /剧场版|大电影/.test(row.vod_name) ? 'movie' : /剧|动漫|动画|综艺/.test(row.type_name || '') ? 'tv' : null,
               url: CMS_SOURCES[provider].api + '?ac=detail&ids=' + externalId, label: CMS_SOURCES[provider].label,
               remarks: clean(row.vod_remarks) };
           });
           for (const candidate of candidates) found.set(candidate.id, candidate);
           if (candidates.some(candidate => matchCandidate(seed, candidate).state === 'save')) break;
+          if (page < Number(response.pagecount) && candidates.some(candidate => matchCandidate(seed, candidate).reason !== '作品名称不匹配')) queue.push({ term, page: page + 1 });
         } catch (error) { if (signal?.aborted) throw error; lastError = error; }
       }
       if (!succeeded && lastError) throw lastError;

@@ -3,7 +3,11 @@ const { normalizeManifest } = require('./seriesPlaybackService');
 const { createProviders, matchCandidate } = require('./seriesDiscoveryProviders');
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const empty = () => ({ sources: [], candidates: [], checks: [], checkedAt: null });
-const publicResult = (id, content) => ({ id, ...content, candidates: content.candidates.map(({ trustedIdentity: _trusted, ...candidate }) => candidate) });
+const LOOKUP_VERSION = 2;
+const publicResult = (id, content) => {
+  const { lookupVersion: _version, ...visible } = content;
+  return { id, ...visible, candidates: content.candidates.map(({ trustedIdentity: _trusted, ...candidate }) => candidate) };
+};
 
 function createDiscoveryService({ providers = createProviders(), store, clock = () => new Date() } = {}) {
   const repository = store || {
@@ -25,13 +29,20 @@ function createDiscoveryService({ providers = createProviders(), store, clock = 
     },
   };
   const checkedSource = (source, id) => normalizeManifest({ id, sources: [source] }, id, process.env, clock()).sources[0];
-  async function saved(userId, id) { validateId(id); return publicResult(id, await repository.get(userId, id)); }
+  async function saved(userId, id) {
+    validateId(id);
+    const content = await repository.get(userId, id);
+    const sources = content.sources.flatMap(source => {
+      try { return [checkedSource(source, id)]; } catch { return []; }
+    });
+    return publicResult(id, { ...content, sources });
+  }
   async function discover(userId, body, signal) {
     if (!body || Array.isArray(body) || Object.keys(body).some(key => !['item', 'refresh'].includes(key)) || (body.refresh !== undefined && typeof body.refresh !== 'boolean')) throw fail('片源检索参数不正确');
     validateId(body.item?.id);
     const item = validateItem(body.item, body.item.id);
     const previous = await repository.get(userId, item.id);
-    if (!body.refresh && previous.checkedAt && clock().getTime() - Date.parse(previous.checkedAt) < 60000) return publicResult(item.id, previous);
+    if (!body.refresh && previous.lookupVersion === LOOKUP_VERSION && previous.checkedAt && clock().getTime() - Date.parse(previous.checkedAt) < 60000) return saved(userId, item.id);
     const aborted = () => { if (signal?.aborted) throw fail('请求已取消', 499); };
     aborted();
     const checks = []; let seed;
@@ -54,10 +65,13 @@ function createDiscoveryService({ providers = createProviders(), store, clock = 
       }
       checks.push({ id: plan.id, label: plan.label, state: found.length ? 'ok' : 'empty', message: (found.length ? `返回${found.length}条候选，排除${rejected}条名称、类型、年份或季数不匹配的结果。` : '来源未返回匹配结果。') + (result.value.message || '') });
     }
-    const sources = [];
-    for (const candidate of candidates.filter(candidate => candidate.status === 'matched').slice(0, 4)) {
-      try { sources.push(checkedSource(await providers.resolve(candidate, signal, body.refresh), item.id)); candidate.status = 'saved'; }
-      catch { aborted(); candidate.status = 'review'; candidate.reason = '作品匹配，但分集或入口暂不可读取，可重试加入。'; }
+    const sources = [], matched = candidates.filter(candidate => candidate.status === 'matched').slice(0, 4);
+    const resolved = await Promise.allSettled(matched.map(async candidate => checkedSource(await providers.resolve(candidate, signal, body.refresh), item.id)));
+    aborted();
+    for (let index = 0; index < matched.length; index++) {
+      const candidate = matched[index], result = resolved[index];
+      if (result.status === 'fulfilled') { sources.push(result.value); candidate.status = 'saved'; }
+      else { candidate.status = 'review'; candidate.reason = '作品匹配，但分集或入口暂不可读取，可重试加入。'; }
     }
     // Keep only a small review queue; no open-ended web crawl runs on a page request.
     for (const candidate of candidates) if (candidate.status === 'matched') { candidate.status = 'review'; candidate.reason = '本次自动保存数量已达上限，可确认后加入。'; }
@@ -67,7 +81,7 @@ function createDiscoveryService({ providers = createProviders(), store, clock = 
       // A later network refresh cannot discard a source confirmed in another tab.
       const all = [...new Map([...current.candidates.filter(candidate => candidate.status === 'saved'), ...candidates].map(candidate => [candidate.id, candidate])).values()];
       const kept = merged.slice(-10), savedIds = new Set(kept.map(source => source.id));
-      return { sources: kept, candidates: all.slice(-30).map(candidate => savedIds.has(`found_${candidate.id}`) ? { ...candidate, status: 'saved' } : { ...candidate, status: 'review' }), checks, checkedAt: clock().toISOString() };
+      return { sources: kept, candidates: all.slice(-30).map(candidate => savedIds.has(`found_${candidate.id}`) ? { ...candidate, status: 'saved' } : { ...candidate, status: 'review' }), checks, checkedAt: clock().toISOString(), lookupVersion: LOOKUP_VERSION };
     });
     return publicResult(item.id, content);
   }

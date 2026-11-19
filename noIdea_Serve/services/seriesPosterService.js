@@ -1,20 +1,23 @@
 const https = require('node:https');
 const { HttpsProxyAgent } = require('https-proxy-agent');
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+const doubanImageHosts = new Set(['img1.doubanio.com', 'img2.doubanio.com', 'img3.doubanio.com', 'img9.doubanio.com']);
+const doubanPosterPath = /^\/view\/photo\/s_ratio_poster\/public\/p\d{4,12}\.jpg$/;
+const doubanCoverPath = /^\/view\/subject\/[sml]\/public\/s\d{4,12}\.jpg$/;
 function validatePosterUrl(value) {
   if (typeof value !== 'string' || value.length > 1024) throw fail('海报地址不正确');
   let url;
   try { url = new URL(value); } catch { throw fail('海报地址不正确'); }
   if (url.protocol !== 'https:' || url.username || url.password || url.port) throw fail('不支持的海报地址');
   const patterns = {
-    'img1.doubanio.com': /^\/view\/photo\/s_ratio_poster\/public\/p\d{4,12}\.jpg$/,
-    'img2.doubanio.com': /^\/view\/photo\/s_ratio_poster\/public\/p\d{4,12}\.jpg$/,
-    'img3.doubanio.com': /^\/view\/photo\/s_ratio_poster\/public\/p\d{4,12}\.jpg$/,
-    'img9.doubanio.com': /^\/view\/photo\/s_ratio_poster\/public\/p\d{4,12}\.jpg$/,
+    'p.lztutu.com': /^\/upload\/vod\/[\w-]+\/[a-f\d]+\.(?:jpg|jpeg|png|webp)$/i,
     'lain.bgm.tv': /^\/(?:r\/\d+\/)?pic\/cover\/[a-z]\/\w{2}\/\w{2}\/[\w-]+\.(?:jpg|jpeg|png|webp)$/,
     'static.tvmaze.com': /^\/uploads\/images\/(?:medium_portrait|medium_landscape|original_untouched)\/\d+\/\d+\.(?:jpg|jpeg|png|webp)$/,
   };
-  if (!patterns[url.hostname]?.test(url.pathname) || url.search || url.hash) throw fail('只支持已接入来源的海报');
+  const allowed = doubanImageHosts.has(url.hostname)
+    ? doubanPosterPath.test(url.pathname) || doubanCoverPath.test(url.pathname)
+    : Object.hasOwn(patterns, url.hostname) && patterns[url.hostname].test(url.pathname);
+  if (!allowed || url.search || url.hash) throw fail('只支持已接入来源的海报');
   return url.href;
 }
 function imageType(body) {
@@ -25,10 +28,16 @@ function imageType(body) {
 }
 function downloadImage(url) {
   const signal = AbortSignal.timeout(6000);
+  const { hostname, pathname } = new URL(url);
+  const bookCover = doubanImageHosts.has(hostname) && doubanCoverPath.test(pathname);
   const proxyHosts = (process.env.SERIES_PROXY_HOSTS || 'api.bgm.tv,lain.bgm.tv,static.tvmaze.com').split(',').map(value => value.trim());
-  const proxy = proxyHosts.includes(new URL(url).hostname) ? process.env.SERIES_PROXY_URL : '';
+  const proxy = (bookCover ? process.env.BOOKS_PROXY_URL : '') || (proxyHosts.includes(hostname) ? process.env.SERIES_PROXY_URL : '');
+  let referer = 'https://www.tvmaze.com/';
+  if (bookCover) referer = 'https://book.douban.com/';
+  else if (doubanImageHosts.has(hostname)) referer = 'https://movie.douban.com/';
+  else if (hostname === 'lain.bgm.tv') referer = 'https://bgm.tv/';
   return new Promise((resolve, reject) => {
-    const request = https.get(url, { signal, agent: proxy ? new HttpsProxyAgent(proxy) : false, headers: { 'User-Agent': 'noIdea-Series/1.0', Referer: url.includes('doubanio.com') ? 'https://movie.douban.com/' : url.includes('bgm.tv') ? 'https://bgm.tv/' : 'https://www.tvmaze.com/', Accept: 'image/jpeg,image/png,image/webp' } }, response => {
+    const request = https.get(url, { signal, agent: proxy ? new HttpsProxyAgent(proxy) : false, headers: { 'User-Agent': 'noIdea-Series/1.0', Referer: referer, Accept: 'image/jpeg,image/png,image/webp' } }, response => {
       response.on('error', reject);
       if (response.statusCode !== 200 || Number(response.headers['content-length']) > 1024 * 1024) { response.destroy(); reject(fail('海报来源暂时不可用', 502)); return; }
       const chunks = []; let bytes = 0;

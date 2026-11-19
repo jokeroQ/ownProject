@@ -6,6 +6,10 @@ const http = require('node:http');
 module.exports = async ({ page, api, artifacts }) => {
   page.setDefaultTimeout(15000);
   await require('../migrations/series')();
+  // This test targets a configured provider; no public upstream is needed for its failure branch.
+  const discovery = require('../services/seriesDiscoveryService');
+  const originalDiscover = discovery.discover;
+  discovery.discover = async (_userId, body) => ({ id: body.item.id, sources: [], candidates: [], checks: [], checkedAt: new Date().toISOString() });
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   const item = { id: 'tvmaze:1', source: 'tvmaze', sourceLabel: 'TVmaze', sourceId: '1', title: '分集播放测试', originalTitle: '', url: 'https://www.tvmaze.com/shows/1/test', poster: '', score: 8, ratingState: 'rated', ratingCount: null, year: 2026, genres: [], regions: [], cast: [], summary: '', episodes: '2集', date: '', heat: null, heatLabel: '' };
   const episode = (id, type = 'mp4') => ({ id, title: `第${id}集`, season: 1, number: Number(id), type, url: `https://video.playback.test/${id}.${type === 'hls' ? 'm3u8' : 'mp4'}` });
@@ -102,9 +106,8 @@ module.exports = async ({ page, api, artifacts }) => {
     await open();
     unavailable = true;
     await dialog.getByRole('button', { name: '刷新最新片源', exact: true }).click();
-    await page.getByRole('dialog', { name: '请求失败', exact: true }).waitFor();
-    await page.getByRole('dialog', { name: '请求失败', exact: true }).getByRole('button', { name: '知道了', exact: true }).click();
     await dialog.getByText('片源暂时无法读取', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('dialog', { name: '请求失败', exact: true }).count(), 0, '自动恢复后在播放弹窗内反馈最终错误');
     assert.equal(await dialog.locator('video,iframe').count(), 0);
     unavailable = false;
     await dialog.getByRole('button', { name: '重试', exact: true }).click();
@@ -112,6 +115,7 @@ module.exports = async ({ page, api, artifacts }) => {
     assert.deepEqual(errors, []);
     console.log('PASS: 切线路/关闭销毁播放器、外部播放链接、内嵌入口、失败与重试');
   } finally {
+    discovery.discover = originalDiscover;
     for (const [key, value] of [['SERIES_PLAYBACK_API_URL', previous.url], ['SERIES_PLAYBACK_API_TOKEN', previous.token], ['SERIES_PLAYBACK_MEDIA_HOSTS', previous.hosts]]) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
     await new Promise(resolve => provider.close(resolve));
   }

@@ -3,6 +3,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import homeRoutes from './modules/home';
 import { getToken, updateCurrentUser, type CurrentUser } from '@/utils/auth';
 import apiClient from '@/api/apiClient';
+import { canViewPage } from '@/utils/featureAccess';
 
 const routes: Array<RouteRecordRaw> = [
   ...homeRoutes,
@@ -51,7 +52,10 @@ router.beforeEach(async (to) => {
     return { name: 'home' };
   }
 
-  if (to.meta.requiresAdmin && currentUser?.role !== 'admin') {
+  if (
+    (to.meta.requiresAdmin && currentUser?.role !== 'admin') ||
+    (isLoggedIn && !canViewPage(to.path, currentUser))
+  ) {
     const category = typeof to.query.fromCategory === 'string' ? to.query.fromCategory : undefined;
     return { name: 'home', query: category ? { category } : undefined };
   }

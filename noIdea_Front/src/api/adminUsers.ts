@@ -1,4 +1,21 @@
 import apiClient from './apiClient';
+import type { FeaturePermissions } from '@/utils/featureAccess';
+export interface ManagedPermissions {
+  user: ManagedUser;
+  features: { key: string; label: string; path: string; alwaysView?: boolean }[];
+  permissions: FeaturePermissions;
+}
+export const getManagedUserPermissions = async (id: number, signal?: AbortSignal) =>
+  (await apiClient.get<{ data: ManagedPermissions }>(`/admin/users/${id}/permissions`, { signal }))
+    .data.data;
+export const saveManagedUserPermissions = async (id: number, permissions: FeaturePermissions) =>
+  (
+    await apiClient.put<{
+      data: Pick<ManagedPermissions, 'user' | 'permissions'>;
+      requiresLogin: boolean;
+      message: string;
+    }>(`/admin/users/${id}/permissions`, { permissions })
+  ).data;
 
 export interface ManagedUser {
   id: number;

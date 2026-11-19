@@ -112,6 +112,7 @@ export const fetchSeriesPlayback = async (
   item: SeriesItem,
   refresh: boolean,
   signal: AbortSignal,
+  quiet = false,
 ) =>
   (
     await apiClient.post<ApiResponse<SeriesPlayback>>(
@@ -123,7 +124,7 @@ export const fetchSeriesPlayback = async (
         year: item.year,
         refresh,
       },
-      { signal, timeout: 15000 },
+      { signal, timeout: 15000, errorNotice: quiet ? false : undefined },
     )
   ).data.data;
 
@@ -143,19 +144,24 @@ export interface SeriesDiscovery {
   checks: { id: string; label: string; state: 'ok' | 'empty' | 'unavailable'; message: string }[];
   checkedAt: string | null;
 }
-export const fetchSeriesDiscovery = async (id: string, signal: AbortSignal) =>
+export const fetchSeriesDiscovery = async (id: string, signal: AbortSignal, quiet = false) =>
   (
     await apiClient.get<ApiResponse<SeriesDiscovery>>(
       `/series/playback/saved/${encodeURIComponent(id)}`,
-      { signal },
+      { signal, errorNotice: quiet ? false : undefined },
     )
   ).data.data;
-export const discoverSeriesSources = async (item: SeriesItem, signal: AbortSignal) =>
+export const discoverSeriesSources = async (
+  item: SeriesItem,
+  signal: AbortSignal,
+  refresh = true,
+  quiet = false,
+) =>
   (
     await apiClient.post<ApiResponse<SeriesDiscovery>>(
       '/series/playback/discover',
-      { item, refresh: true },
-      { signal, timeout: 45000 },
+      { item, refresh },
+      { signal, timeout: 45000, errorNotice: quiet ? false : undefined },
     )
   ).data.data;
 export const confirmSeriesSource = async (
@@ -171,8 +177,8 @@ export const confirmSeriesSource = async (
     )
   ).data.data;
 
-export type WatchStatus = 'none' | 'want' | 'watching';
-export type SeriesList = 'all' | 'favorite' | 'want' | 'watching';
+export type WatchStatus = 'none' | 'want' | 'watching' | 'watched';
+export type SeriesList = 'all' | 'favorite' | 'want' | 'watching' | 'watched';
 export interface SeriesLibraryState {
   id: string;
   favorite: boolean;

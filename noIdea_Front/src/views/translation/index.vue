@@ -9,9 +9,18 @@
         <PageBackButton @click="goBack" />
         <div class="app-page__heading">
           <h1 class="app-page__title">文本翻译</h1>
+          <FeatureAccessHint />
           <p class="app-page__description">选择两种语言，翻译一段文字。</p>
         </div>
         <div class="app-toolbar__actions translation-actions">
+          <el-tooltip content="翻译历史" :trigger-keys="[]"
+            ><el-button
+              class="app-icon-button"
+              :icon="Clock"
+              aria-label="翻译历史"
+              :disabled="loading"
+              @click="historyOpen = true"
+          /></el-tooltip>
           <el-tooltip content="清空内容" :trigger-keys="[]"
             ><el-button
               class="app-icon-button"
@@ -82,6 +91,7 @@
               <textarea
                 id="translation-input"
                 v-model="text"
+                :readonly="!canEdit"
                 class="app-textarea translation-textarea"
                 :maxlength="maxLength"
                 aria-label="待翻译原文"
@@ -137,10 +147,16 @@
             单次最多{{ maxLength }}字，支持多行；按 Ctrl / ⌘ + Enter 翻译。
           </p>
           <p class="app-form-help">
-            文本会发送至 MyMemory 在线翻译，免费额度和可用性由服务方决定；本项目不保存原文和译文。
+            文本会发送至 MyMemory 在线翻译；成功后仅为当前账号保留最近50条历史，可随时清空。
           </p>
         </div>
       </template>
+      <TranslationHistoryDialog
+        v-model="historyOpen"
+        :languages="languages"
+        :can-edit="canEdit"
+        @restore="restoreHistory"
+      />
     </div>
   </div>
 </template>
@@ -149,6 +165,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   Close,
+  Clock,
   CopyDocument,
   Delete,
   Document,
@@ -162,12 +179,18 @@ import {
   getTranslationLanguages,
   translateText,
   type TranslationLanguage,
+  type TranslationHistoryItem,
 } from '@/api/translation';
 import { getErrorMessage } from '@/utils/errors';
 import { copyText } from '@/utils/clipboard';
+import TranslationHistoryDialog from './TranslationHistoryDialog.vue';
+import FeatureAccessHint from '@/components/permissions/FeatureAccessHint.vue';
+import { useFeatureAccess } from '@/utils/featureAccess';
 defineOptions({ name: 'TextTranslationPage' });
 const route = useRoute(),
   router = useRouter();
+const { canEdit } = useFeatureAccess('translation');
+const historyOpen = ref(false);
 const source = ref('zh-CN'),
   target = ref('en'),
   text = ref(''),
@@ -187,6 +210,7 @@ const canTranslate = computed(
   () =>
     !loading.value &&
     !setupError.value &&
+    canEdit.value &&
     !!text.value.trim() &&
     text.value.length <= maxLength.value &&
     source.value !== target.value &&
@@ -232,7 +256,11 @@ async function translate() {
       { text: text.value, source: source.value, target: target.value },
       request.signal,
     );
-    if (active && generation === version && !request.signal.aborted) result.value = data.text;
+    if (active && generation === version && !request.signal.aborted) {
+      result.value = data.text;
+      if (data.historySaved === false)
+        ElMessage.warning('译文已生成，但历史保存失败，请先复制需要保留的内容。');
+    }
   } catch (cause) {
     if (active && generation === version && !request.signal.aborted)
       error.value = getErrorMessage(cause, '翻译失败，请稍后重试');
@@ -246,6 +274,14 @@ async function translate() {
 function clear() {
   invalidate();
   text.value = '';
+}
+function restoreHistory(item: TranslationHistoryItem) {
+  invalidate();
+  source.value = item.source;
+  target.value = item.target;
+  text.value = item.original;
+  result.value = item.translated;
+  historyOpen.value = false;
 }
 function stop() {
   invalidate();

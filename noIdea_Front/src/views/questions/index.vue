@@ -5,6 +5,7 @@
         <PageBackButton @click="goBack" />
         <div class="app-page__heading">
           <h1 class="app-page__title">自定义刷题</h1>
+          <FeatureAccessHint />
           <p class="app-page__description">把想掌握的知识整理成题，先思考，再展开答案。</p>
         </div>
         <div class="app-toolbar__actions question-header-actions">
@@ -17,8 +18,12 @@
               @click="refresh"
           /></el-tooltip>
           <el-button :icon="FolderOpened" @click="categoryVisible = true">管理分类</el-button>
-          <el-button :icon="Upload" @click="openImport">导入题库</el-button>
-          <el-button type="primary" :icon="Plus" @click="openEditor()">新增题目</el-button>
+          <el-button v-edit-access="'questions'" :icon="Upload" @click="openImport"
+            >导入题库</el-button
+          >
+          <el-button v-edit-access="'questions'" type="primary" :icon="Plus" @click="openEditor()"
+            >新增题目</el-button
+          >
         </div>
       </header>
 
@@ -38,10 +43,16 @@
               id="question-scope"
               v-model="scope"
               aria-label="题目范围"
+              placeholder="全部分类（可多选）"
+              multiple
+              clearable
+              filterable
+              collapse-tags
+              collapse-tags-tooltip
+              fit-input-width
               :disabled="loading"
               @change="changeScope"
             >
-              <el-option label="全部分类" value="all" />
               <el-option
                 v-for="category in categories"
                 :key="category.id"
@@ -96,6 +107,7 @@
                   </p>
                   <el-tooltip content="编辑题目与答案" :trigger-keys="[]"
                     ><el-button
+                      v-edit-access="'questions'"
                       class="app-icon-button"
                       :icon="Edit"
                       aria-label="编辑当前题目"
@@ -121,7 +133,11 @@
                   <p v-if="current.answer" class="question-full-text">{{ current.answer }}</p>
                   <template v-else
                     ><p class="question-muted">这道题还没有答案，可以现在补充。</p>
-                    <el-button text :icon="Edit" @click="openEditor(current)"
+                    <el-button
+                      v-edit-access="'questions'"
+                      text
+                      :icon="Edit"
+                      @click="openEditor(current)"
                       >补充答案</el-button
                     ></template
                   >
@@ -133,13 +149,21 @@
               <div v-else-if="!practiceError" class="app-empty">
                 <el-icon class="app-empty__icon"><Reading /></el-icon>
                 <h2 class="app-empty__title">
-                  {{ scopeCount ? '准备好开始了吗？' : '题库还是空的' }}
+                  {{
+                    scopeCount
+                      ? '准备好开始了吗？'
+                      : scope.length
+                        ? '所选分类暂无题目'
+                        : '题库还是空的'
+                  }}
                 </h2>
                 <p class="app-empty__description">
                   {{
                     scopeCount
-                      ? '选择全部或单个分类，开始一轮简答练习。每次切换题目都会收起答案。'
-                      : '先新建分类并添加题目，也可以直接导入自己的题库。答案可以稍后补充。'
+                      ? '可选择多个分类，清空选择即可练习全部题目。'
+                      : scope.length
+                        ? '选择其他分类，或向所选分类添加题目。'
+                        : '先新建分类并添加题目，也可以直接导入自己的题库。'
                   }}
                 </p>
               </div>
@@ -216,6 +240,7 @@
                   <div class="app-toolbar__actions">
                     <el-tooltip content="查看与编辑" :trigger-keys="[]"
                       ><el-button
+                        v-edit-access="'questions'"
                         class="app-icon-button"
                         :icon="Edit"
                         :aria-label="`编辑题目：${item.question.slice(0, 30)}`"
@@ -223,6 +248,7 @@
                     /></el-tooltip>
                     <el-tooltip content="删除题目" :trigger-keys="[]"
                       ><el-button
+                        v-edit-access="'questions'"
                         class="app-icon-button"
                         type="danger"
                         :icon="Delete"
@@ -284,7 +310,7 @@
       :close-on-click-modal="false"
       :close-on-press-escape="!saving"
     >
-      <form class="app-form" @submit.prevent="saveQuestion">
+      <form v-edit-access="'questions'" class="app-form" @submit.prevent="saveQuestion">
         <div class="app-form-row app-form-row--action">
           <label for="question-category">所属分类</label
           ><el-select
@@ -348,7 +374,11 @@
       </form>
       <template #footer
         ><el-button :disabled="saving" @click="closeEditor()">取消</el-button
-        ><el-button type="primary" :loading="saving" @click="saveQuestion"
+        ><el-button
+          v-edit-access="'questions'"
+          type="primary"
+          :loading="saving"
+          @click="saveQuestion"
           >保存</el-button
         ></template
       >
@@ -362,7 +392,7 @@
       :close-on-click-modal="false"
       :before-close="closeCategories"
     >
-      <form class="app-form" @submit.prevent="saveCategory">
+      <form v-edit-access="'questions'" class="app-form" @submit.prevent="saveCategory">
         <div class="app-form-row app-form-row--action">
           <label for="category-name">分类名称</label
           ><el-input
@@ -392,6 +422,7 @@
           ><span class="question-muted">{{ category.count }} 题</span
           ><el-tooltip content="重命名" :trigger-keys="[]"
             ><el-button
+              v-edit-access="'questions'"
               class="app-icon-button"
               :icon="Edit"
               :aria-label="`重命名分类：${category.name}`"
@@ -399,6 +430,7 @@
               @click="beginRename(category)" /></el-tooltip
           ><el-tooltip content="删除分类及题目" :trigger-keys="[]"
             ><el-button
+              v-edit-access="'questions'"
               class="app-icon-button"
               type="danger"
               :icon="Delete"
@@ -427,7 +459,7 @@
       :before-close="closeImport"
       :close-on-press-escape="!importing"
     >
-      <form class="app-form" @submit.prevent="upload">
+      <form v-edit-access="'questions'" class="app-form" @submit.prevent="upload">
         <div class="app-form-row app-form-row--action">
           <label for="import-category">导入分类</label
           ><el-select
@@ -513,6 +545,7 @@
       <template #footer
         ><el-button :disabled="importing" @click="closeImport()">取消</el-button
         ><el-button
+          v-edit-access="'questions'"
           type="primary"
           :loading="importing"
           :disabled="!importFile || !importCategory"
@@ -562,9 +595,12 @@ import {
   type QuestionInput,
   type QuestionItem,
   type QuestionPage,
-  type QuestionScope,
 } from '@/api/questions';
 import { getErrorMessage, showErrorMessage } from '@/utils/errors';
+import { useFeatureAccess } from '@/utils/featureAccess';
+const { canEdit } = useFeatureAccess('questions');
+
+import FeatureAccessHint from '@/components/permissions/FeatureAccessHint.vue';
 
 defineOptions({ name: 'QuestionBankPage' });
 const route = useRoute(),
@@ -572,7 +608,7 @@ const route = useRoute(),
 const practiceViewport = ref<HTMLElement>(),
   listViewport = ref<HTMLElement>();
 const tab = ref<'practice' | 'manage'>('practice'),
-  scope = ref<QuestionScope>('all');
+  scope = ref<number[]>([]);
 const categories = ref<QuestionCategory[]>([]),
   ready = ref(false),
   loading = ref(false),
@@ -610,11 +646,18 @@ let snapshot = '',
   listController: AbortController | undefined,
   practiceController: AbortController | undefined;
 const dirty = computed(() => editorVisible.value && JSON.stringify(draft) !== snapshot);
-const scopeName = computed(() => (scope.value === 'all' ? '全部分类' : categoryName(scope.value)));
+const scopeName = computed(() => {
+  if (!scope.value.length) return '全部分类';
+  if (scope.value.length === 1) return categoryName(scope.value[0]);
+  return `已选 ${scope.value.length} 个分类`;
+});
 const scopeCount = computed(() =>
   categories.value
-    .filter((item) => scope.value === 'all' || item.id === scope.value)
+    .filter((item) => !scope.value.length || scope.value.includes(item.id))
     .reduce((sum, item) => sum + item.count, 0),
+);
+const defaultCategoryId = computed(() =>
+  scope.value.length > 1 ? undefined : (scope.value[0] ?? categories.value[0]?.id),
 );
 const categoryName = (id: number) =>
   categories.value.find((item) => item.id === id)?.name || '分类已删除';
@@ -650,8 +693,12 @@ async function refresh() {
     if (!active || request.signal.aborted) return;
     categories.value = result;
     ready.value = true;
-    if (scope.value !== 'all' && !result.some((item) => item.id === scope.value))
-      scope.value = 'all';
+    const available = new Set(result.map((item) => item.id));
+    const remaining = scope.value.filter((id) => available.has(id));
+    if (remaining.length !== scope.value.length) {
+      scope.value = remaining;
+      page.value = 1;
+    }
     resetPractice();
     await loadList();
   } catch (cause) {
@@ -669,7 +716,7 @@ async function loadList() {
   listError.value = '';
   try {
     const result = await getQuestions(
-      { categoryId: scope.value, keyword: keyword.value, page: page.value },
+      { categoryIds: scope.value, keyword: keyword.value, page: page.value },
       request.signal,
     );
     if (!active || request.signal.aborted) return;
@@ -762,7 +809,7 @@ function move(direction: number) {
 function openEditor(item?: QuestionItem) {
   editing.value = item?.id || null;
   Object.assign(draft, {
-    categoryId: item?.categoryId ?? (scope.value === 'all' ? categories.value[0]?.id : scope.value),
+    categoryId: item?.categoryId ?? defaultCategoryId.value,
     question: item?.question || '',
     answer: item?.answer || '',
   });
@@ -777,6 +824,7 @@ async function closeEditor(done?: () => void) {
   done?.();
 }
 async function saveQuestion() {
+  if (!canEdit.value) return;
   if (saving.value) return;
   if (!draft.categoryId) {
     ElMessage.warning('请先创建并选择所属分类');
@@ -800,6 +848,7 @@ async function saveQuestion() {
   }
 }
 async function removeQuestion(item: QuestionItem) {
+  if (!canEdit.value) return;
   if (
     busy.value ||
     !(await confirm('确定删除这道题目及其答案吗？删除后无法恢复。', '删除题目', '删除'))
@@ -836,6 +885,7 @@ async function closeCategories(done?: () => void) {
   done?.();
 }
 async function saveCategory() {
+  if (!canEdit.value) return;
   if (categorySaving.value) return;
   if (!categoryDraft.value.trim()) {
     ElMessage.warning('请填写分类名称');
@@ -859,6 +909,7 @@ async function saveCategory() {
   }
 }
 async function removeCategory(category: QuestionCategory) {
+  if (!canEdit.value) return;
   if (
     categorySaving.value ||
     !(await confirm(
@@ -883,7 +934,7 @@ async function removeCategory(category: QuestionCategory) {
   }
 }
 function openImport() {
-  importCategory.value = scope.value === 'all' ? categories.value[0]?.id : scope.value;
+  importCategory.value = defaultCategoryId.value;
   importFile.value = null;
   if (fileInput.value) fileInput.value.value = '';
   importVisible.value = true;
@@ -911,6 +962,7 @@ async function closeImport(done?: () => void) {
   done?.();
 }
 async function upload() {
+  if (!canEdit.value) return;
   if (importing.value || !importCategory.value || !importFile.value) return;
   importing.value = true;
   try {

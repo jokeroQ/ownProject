@@ -23,6 +23,9 @@ function attachChatSocket(server) {
         error.data = { status: 401 };
         return next(error);
       }
+      if (!identity.permissions.chat.view) {
+        const error = new Error('当前账号没有聊天查看权限'); error.data = { status: 403 }; return next(error);
+      }
       Object.assign(socket.data, identity);
       next();
     } catch { next(new Error('聊天连接暂时不可用，请稍后重试')); }
@@ -50,7 +53,7 @@ async function deliver(memberIds, event, payload) {
     const hash = socket.data.sessionHash;
     if (!identities.has(hash)) identities.set(hash, sessionIdentity(hash));
     const identity = await identities.get(hash);
-    if (!identity || identity.userId !== socket.data.userId) rejectSession(socket);
+    if (!identity || identity.userId !== socket.data.userId || !identity.permissions.chat.view) rejectSession(socket);
     else socket.emit(event, payload);
   }
 }

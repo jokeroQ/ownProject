@@ -24,7 +24,8 @@ export interface QuestionPage {
   page: number;
   pageSize: number;
 }
-export type QuestionScope = 'all' | number;
+const scopeParams = (categoryIds: readonly number[]) =>
+  categoryIds.length ? { categoryIds: categoryIds.join(',') } : {};
 export const getQuestionCategories = async (signal?: AbortSignal) =>
   (await apiClient.get<ApiResponse<QuestionCategory[]>>('/questions/categories', { signal })).data
     .data;
@@ -36,11 +37,15 @@ export const renameQuestionCategory = async (id: number, name: string) =>
 export const deleteQuestionCategory = async (id: number) =>
   (await apiClient.delete(`/questions/categories/${id}`)).data.data;
 export const getQuestions = async (
-  query: { categoryId: QuestionScope; keyword: string; page: number },
+  { categoryIds, ...query }: { categoryIds: readonly number[]; keyword: string; page: number },
   signal?: AbortSignal,
 ) =>
-  (await apiClient.get<ApiResponse<QuestionPage>>('/questions', { params: query, signal })).data
-    .data;
+  (
+    await apiClient.get<ApiResponse<QuestionPage>>('/questions', {
+      params: { ...query, ...scopeParams(categoryIds) },
+      signal,
+    })
+  ).data.data;
 export const getQuestion = async (id: number, signal?: AbortSignal) =>
   (await apiClient.get<ApiResponse<QuestionItem>>(`/questions/${id}`, { signal })).data.data;
 export const createQuestion = async (input: QuestionInput) =>
@@ -49,10 +54,10 @@ export const updateQuestion = async (id: number, input: QuestionInput) =>
   (await apiClient.put<ApiResponse<QuestionItem>>(`/questions/${id}`, input)).data.data;
 export const deleteQuestion = async (id: number) =>
   (await apiClient.delete(`/questions/${id}`)).data.data;
-export const getPractice = async (categoryId: QuestionScope, signal?: AbortSignal) =>
+export const getPractice = async (categoryIds: readonly number[], signal?: AbortSignal) =>
   (
     await apiClient.get<ApiResponse<{ ids: number[] }>>('/questions/practice', {
-      params: { categoryId },
+      params: scopeParams(categoryIds),
       signal,
     })
   ).data.data;

@@ -5,6 +5,7 @@
         <PageBackButton @click="goBack" />
         <div class="app-page__heading">
           <h1 class="app-page__title">工作日报</h1>
+          <FeatureAccessHint />
           <p class="app-page__description">记下每天的进展，也为每一周留一份总结。</p>
         </div>
         <div class="app-toolbar__actions report-header-actions">
@@ -17,7 +18,7 @@
               @click="load"
           /></el-tooltip>
           <el-button :icon="Download" @click="openExport">导出报告</el-button>
-          <el-button type="primary" :icon="Plus" @click="openEditor()">{{
+          <el-button v-edit-access="'reports'" type="primary" :icon="Plus" @click="openEditor()">{{
             query.type === 'weekly' ? '写周报' : '写日报'
           }}</el-button>
         </div>
@@ -164,10 +165,32 @@
                       </button>
                     </td>
                     <td>
-                      <p class="report-summary app-table__preview">{{ item.accomplishments }}</p>
+                      <div class="report-copy-field">
+                        <p class="report-summary app-table__preview">{{ item.accomplishments }}</p>
+                        <el-tooltip content="复制完成工作" :trigger-keys="[]">
+                          <el-button
+                            class="app-icon-button"
+                            :icon="CopyDocument"
+                            :aria-label="`复制${reportName(item)}完成工作`"
+                            :disabled="loading || !item.accomplishments.trim()"
+                            @click="copyReportField(item.accomplishments, '完成工作')"
+                          />
+                        </el-tooltip>
+                      </div>
                     </td>
                     <td>
-                      <p class="app-table__preview app-table__muted">{{ item.plans || '—' }}</p>
+                      <div class="report-copy-field">
+                        <p class="app-table__preview app-table__muted">{{ item.plans || '—' }}</p>
+                        <el-tooltip content="复制后续计划" :trigger-keys="[]">
+                          <el-button
+                            class="app-icon-button"
+                            :icon="CopyDocument"
+                            :aria-label="`复制${reportName(item)}后续计划`"
+                            :disabled="loading || !item.plans.trim()"
+                            @click="copyReportField(item.plans, '后续计划')"
+                          />
+                        </el-tooltip>
+                      </div>
                     </td>
                     <td>
                       <p class="app-table__preview app-table__muted">{{ item.blockers || '—' }}</p>
@@ -184,6 +207,7 @@
                         /></el-tooltip>
                         <el-tooltip content="删除" :trigger-keys="[]"
                           ><el-button
+                            v-edit-access="'reports'"
                             class="app-icon-button report-delete"
                             :icon="Delete"
                             :aria-label="`删除${reportName(item)}`"
@@ -256,7 +280,11 @@
       <form class="app-form" @submit.prevent="save">
         <div class="app-form-row">
           <label for="report-type">报告类型</label
-          ><el-select id="report-type" v-model="draft.type" aria-label="报告类型" :disabled="saving"
+          ><el-select
+            id="report-type"
+            v-model="draft.type"
+            aria-label="报告类型"
+            :disabled="saving || !canEdit"
             ><el-option label="日报" value="daily" /><el-option label="周报" value="weekly"
           /></el-select>
         </div>
@@ -264,6 +292,7 @@
           <label for="report-date">{{ draft.type === 'daily' ? '报告日期' : '所属周' }}</label
           ><el-date-picker
             id="report-date"
+            :readonly="!canEdit"
             v-model="draft.date"
             type="date"
             value-format="YYYY-MM-DD"
@@ -282,10 +311,11 @@
               : '可补写过去的日报，修改后点击保存生效。'
           }}
         </p>
-        <div class="app-form-row">
+        <div class="app-form-row app-form-row--action">
           <label for="report-work">完成工作</label
           ><el-input
             id="report-work"
+            :readonly="!canEdit"
             v-model="draft.accomplishments"
             type="textarea"
             :rows="5"
@@ -295,11 +325,22 @@
             maxlength="10000"
             :disabled="saving"
           />
+          <el-tooltip content="复制完成工作" :trigger-keys="[]">
+            <el-button
+              class="app-icon-button"
+              native-type="button"
+              :icon="CopyDocument"
+              aria-label="复制完成工作"
+              :disabled="!draft.accomplishments.trim()"
+              @click="copyReportField(draft.accomplishments, '完成工作')"
+            />
+          </el-tooltip>
         </div>
-        <div class="app-form-row">
+        <div class="app-form-row app-form-row--action">
           <label for="report-plans">后续计划</label
           ><el-input
             id="report-plans"
+            :readonly="!canEdit"
             v-model="draft.plans"
             type="textarea"
             :rows="3"
@@ -309,11 +350,22 @@
             maxlength="10000"
             :disabled="saving"
           />
+          <el-tooltip content="复制后续计划" :trigger-keys="[]">
+            <el-button
+              class="app-icon-button"
+              native-type="button"
+              :icon="CopyDocument"
+              aria-label="复制后续计划"
+              :disabled="!draft.plans.trim()"
+              @click="copyReportField(draft.plans, '后续计划')"
+            />
+          </el-tooltip>
         </div>
         <div class="app-form-row">
           <label for="report-blockers">问题备注</label
           ><el-input
             id="report-blockers"
+            :readonly="!canEdit"
             v-model="draft.blockers"
             type="textarea"
             :rows="3"
@@ -328,6 +380,7 @@
       <template #footer
         ><el-button :disabled="saving" @click="closeEditor()">取消</el-button
         ><el-button
+          v-edit-access="'reports'"
           type="primary"
           :loading="saving"
           :disabled="!draft.date || !draft.accomplishments.trim()"
@@ -434,6 +487,7 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import {
   ArrowLeft,
   ArrowRight,
+  CopyDocument,
   Delete,
   Document,
   Download,
@@ -460,6 +514,11 @@ import {
 } from '@/api/reports';
 import { getErrorMessage, showErrorMessage } from '@/utils/errors';
 import { datePickerPopperOptions } from '@/utils/ui';
+import { copyText } from '@/utils/clipboard';
+import { useFeatureAccess } from '@/utils/featureAccess';
+const { canEdit } = useFeatureAccess('reports');
+
+import FeatureAccessHint from '@/components/permissions/FeatureAccessHint.vue';
 
 defineOptions({ name: 'WorkReportsPage' });
 const route = useRoute(),
@@ -556,6 +615,13 @@ const draftPeriod = computed(() => {
 function reportName(item: WorkReport) {
   return `${item.startDate}${item.type === 'daily' ? '日报' : '周报'}`;
 }
+async function copyReportField(value: string, label: string) {
+  if (!value.trim()) return;
+  const copied = await copyText(value);
+  if (!active) return;
+  if (copied) ElMessage.success({ message: `${label}已复制`, grouping: true });
+  else ElMessage.warning({ message: '复制失败，请选中文字后手动复制。', grouping: true });
+}
 async function load() {
   controller?.abort();
   if (query.from && query.to && query.from > query.to) {
@@ -649,6 +715,7 @@ async function closeEditor(done?: () => void) {
   else editorVisible.value = false;
 }
 async function save() {
+  if (!canEdit.value) return;
   if (saving.value) return;
   if (!validDate(draft.date) || !draft.accomplishments.trim()) {
     ElMessage.warning('请选择有效日期并填写完成工作');
@@ -668,6 +735,7 @@ async function save() {
   }
 }
 async function remove(item: WorkReport) {
+  if (!canEdit.value) return;
   if (busy.value.has(item.id)) return;
   try {
     await ElMessageBox.confirm(`确定删除 ${reportName(item)} 吗？删除后无法恢复。`, '删除报告', {
@@ -799,6 +867,16 @@ onBeforeUnmount(() => {
 }
 .report-list {
   min-width: 1020px;
+}
+.report-copy-field {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  min-width: 0;
+}
+.report-copy-field > p {
+  flex: 1;
+  min-width: 0;
 }
 .report-type {
   padding: 2px 8px;

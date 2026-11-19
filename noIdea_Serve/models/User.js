@@ -3,6 +3,7 @@ const { DataTypes } = require('sequelize');
 const sequelize = require('../config/db'); // 引入 Sequelize 连接实例
 const User = sequelize.define('User', {
   role: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'user' },
+  feature_permissions: { type: DataTypes.JSON, allowNull: true, defaultValue: null },
   username: {
     type: DataTypes.STRING,
     allowNull: false,

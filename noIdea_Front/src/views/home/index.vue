@@ -17,7 +17,7 @@
             <i-ep-lock
               v-if="!i.can_edit"
               class="readonly-icon"
-              title="只读分类，可以在此新增自己的书签"
+              :title="canEdit ? '只读分类，可以在此新增自己的书签' : '当前账号只有查看权限'"
             />
             <div v-if="i.can_edit" class="edit">
               <i-ep-edit @click.stop="editDetail(i)"></i-ep-edit>
@@ -40,6 +40,7 @@
       </el-menu>
       <div class="btnGroup" data-home-toolbar aria-label="分类工具栏">
         <button
+          v-edit-access="'home'"
           type="button"
           class="sidebar-action app-icon-button"
           aria-label="调整分类顺序"
@@ -50,6 +51,7 @@
           <i-ep-sort />
         </button>
         <button
+          v-edit-access="'home'"
           type="button"
           class="sidebar-action app-icon-button"
           data-home-add-category
@@ -60,6 +62,7 @@
           <i-ep-folderAdd />
         </button>
         <button
+          v-edit-access="'home'"
           type="button"
           class="sidebar-action app-icon-button"
           data-home-edit-mode
@@ -213,7 +216,13 @@
       <template #footer>
         <div class="dialog-footer">
           <el-button :disabled="categorySaving" @click="dialogVisible = false">取消</el-button>
-          <el-button type="primary" :loading="categorySaving" @click="addType">确认</el-button>
+          <el-button
+            v-edit-access="'home'"
+            type="primary"
+            :loading="categorySaving"
+            @click="addType"
+            >确认</el-button
+          >
         </div>
       </template>
     </el-dialog>
@@ -246,6 +255,9 @@ import { showErrorMessage } from '@/utils/errors';
 import 'element-plus/es/components/message/style/css';
 import 'element-plus/es/components/message-box/style/css';
 import '@/assets/styles/logout-confirm.css';
+import { useFeatureAccess } from '@/utils/featureAccess';
+const { canEdit } = useFeatureAccess('home');
+
 // const state = reactive({
 //   menuList: menuList,
 // });
@@ -552,6 +564,7 @@ const changeTab = (index: string) => {
 };
 //新增菜单
 const createMenu = () => {
+  if (!canEdit.value) return;
   dialogVisible.value = true;
   mode.value = 'add';
   labelName.value = '';
@@ -564,6 +577,7 @@ const handleClose = () => {
 
 //开启编辑功能
 const goEdit = () => {
+  if (!canEdit.value) return;
   cancelAutoScroll();
   editMode.value = true;
   void nextTick(() => scrollToCategory(activeTab.value));
@@ -591,6 +605,7 @@ const editDetail = (i: Menu) => {
 };
 //添加标签
 const addType = async () => {
+  if (!canEdit.value) return;
   if (categorySaving.value) return;
   if (!labelName.value.trim()) {
     ElMessage.warning('请填写标签名称');

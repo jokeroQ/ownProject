@@ -1,10 +1,12 @@
 import type { AxiosInstance } from 'axios';
+import type { FeaturePermissions } from './featureAccess';
 
 export interface CurrentUser {
   role: 'admin' | 'user';
   id: number;
   username: string;
   email: string;
+  permissions?: FeaturePermissions;
 }
 export interface LoginResponse {
   token: string;

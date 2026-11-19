@@ -5,6 +5,7 @@
         <PageBackButton @click="goBack" />
         <div class="app-page__heading">
           <h1 class="app-page__title">颜色变量测试</h1>
+          <FeatureAccessHint />
           <p class="app-page__description">查看当前主题的色彩搭配与组件效果</p>
         </div>
         <span class="preview-mode-badge">{{
@@ -33,7 +34,11 @@
           <div class="section-heading">
             <h2 id="palette-title">对应色卡匹配</h2>
             <span>{{ colorCount }} 个颜色变量</span>
-            <el-button :icon="Plus" :disabled="saving || themeState.loading" @click="editColor()"
+            <el-button
+              v-edit-access="'test'"
+              :icon="Plus"
+              :disabled="saving || themeState.loading"
+              @click="editColor()"
               >新增色卡</el-button
             >
           </div>
@@ -64,6 +69,7 @@
                   <div class="color-card-content">
                     <h4>{{ item.label }}</h4>
                     <el-button
+                      v-edit-access="'test'"
                       class="color-edit app-icon-button"
                       :icon="Edit"
                       :aria-label="`编辑${item.label}`"
@@ -162,6 +168,7 @@
         <template #footer
           ><div class="color-dialog-footer">
             <el-button
+              v-edit-access="'test'"
               v-if="originalVariable"
               text
               type="danger"
@@ -169,7 +176,9 @@
               @click="removeColor"
               >{{ isBuiltin ? '恢复默认' : '删除色卡' }}</el-button
             ><span></span><el-button :disabled="saving" @click="editorOpen = false">取消</el-button
-            ><el-button type="primary" :loading="saving" @click="saveColor">保存</el-button>
+            ><el-button v-edit-access="'test'" type="primary" :loading="saving" @click="saveColor"
+              >保存</el-button
+            >
           </div></template
         >
       </el-dialog>
@@ -189,6 +198,10 @@ import 'element-plus/es/components/select/style/css';
 import 'element-plus/es/components/tooltip/style/css';
 import { themeState, saveTheme, type ColorCard } from '@/utils/theme';
 import { showErrorMessage } from '@/utils/errors';
+import { useFeatureAccess } from '@/utils/featureAccess';
+const { canEdit } = useFeatureAccess('test');
+
+import FeatureAccessHint from '@/components/permissions/FeatureAccessHint.vue';
 
 defineOptions({ name: 'ThemePreviewPage' });
 const route = useRoute(),
@@ -248,6 +261,7 @@ const editorOpen = ref(false),
 const colorDraft = reactive({ label: '', variable: '--custom-', value: '#409eff' });
 const isBuiltin = computed(() => builtinVariables.has(originalVariable.value));
 function editColor(item?: { label: string; variable: string }) {
+  if (!canEdit.value) return;
   originalVariable.value = item?.variable || '';
   let value = '#409eff';
   if (item) {
@@ -276,6 +290,7 @@ function editColor(item?: { label: string; variable: string }) {
   editorOpen.value = true;
 }
 async function persistCards(cards: ColorCard[]) {
+  if (!canEdit.value) return;
   if (saving.value) return;
   saving.value = true;
   try {
@@ -290,6 +305,7 @@ async function persistCards(cards: ColorCard[]) {
   }
 }
 function saveColor() {
+  if (!canEdit.value) return;
   const variable = colorDraft.variable.trim(),
     label = colorDraft.label.trim(),
     value = colorDraft.value;
@@ -315,6 +331,7 @@ function saveColor() {
   ]);
 }
 function removeColor() {
+  if (!canEdit.value) return;
   const cards = (themeState.settings.colorCards || []).flatMap((card) => {
     if (card.variable !== originalVariable.value) return [card];
     if (!isBuiltin.value) return [];

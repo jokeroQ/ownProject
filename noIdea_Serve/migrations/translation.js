@@ -1,8 +1,9 @@
-const { sequelize, User, Menu, MenuList, BookmarkTemplate } = require('../models');
+const { sequelize, User, Menu, MenuList, BookmarkTemplate, TranslationHistory } = require('../models');
 const entry = { title: '文本翻译', targetUrl: '/translation', icon: '译', type: 'internal', desc: '中英日韩等多语言文本互译、交换语言与复制译文' };
 const matches = value => typeof value === 'string' && value.split(/[?#]/)[0] === entry.targetUrl;
 async function migrateTranslation() {
   await sequelize.authenticate();
+  await TranslationHistory.sync();
   const result = await sequelize.transaction(async transaction => {
     const template = await BookmarkTemplate.findByPk(1, { transaction, lock: transaction.LOCK.UPDATE });
     if (!template) throw new Error('请先执行 npm run migrate:user-data');

@@ -42,6 +42,12 @@ export default [
     meta: { title: '可视化地图', requiresAuth: true },
   },
   {
+    path: '/admin/permissions',
+    name: 'featurePermissions',
+    component: () => import('@views/admin/permissions.vue'),
+    meta: { title: '权限管理', requiresAuth: true, requiresAdmin: true },
+  },
+  {
     path: '/admin/users',
     name: 'userManagement',
     component: () => import('@views/admin/users.vue'),

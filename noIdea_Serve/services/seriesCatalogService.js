@@ -12,14 +12,20 @@ function normalize(value, index, now) {
   if (!Number.isFinite(date.getTime()) || date > new Date(now.getTime() + 60000)) fail('采集时间不正确');
   return { series_id: item.id, source: item.source, title: item.title, original_title: item.originalTitle, kind: value.kind, year: item.year, score: item.score, release_date: item.date, rank: Number.isSafeInteger(value.rank) && value.rank >= 0 ? value.rank : index + 1, genres: item.genres, regions: item.regions, item, fetched_at: date };
 }
-exports.importItems = async values => {
+exports.importItems = async (values, { signal } = {}) => {
+  const aborted = () => { if (signal?.aborted) throw Object.assign(new Error('检索已取消'), { status: 499 }); };
+  aborted();
   if (!Array.isArray(values) || !values.length || values.length > 10000) fail('每次导入1–10000条作品');
   const now = new Date(), rows = values.map((value, index) => normalize(value, index, now));
   const unique = [...new Map(rows.map(row => [row.series_id, row])).values()];
   // Validate the entire input first; one failed item cannot leave a half-imported batch.
   await sequelize.transaction(async transaction => {
-    for (let start = 0; start < unique.length; start += 100) await SeriesCatalog.bulkCreate(unique.slice(start, start + 100), { transaction,
-      updateOnDuplicate: ['source', 'title', 'original_title', 'kind', 'year', 'score', 'release_date', 'rank', 'genres', 'regions', 'item', 'fetched_at'] });
+    for (let start = 0; start < unique.length; start += 100) {
+      aborted();
+      await SeriesCatalog.bulkCreate(unique.slice(start, start + 100), { transaction,
+        updateOnDuplicate: ['source', 'title', 'original_title', 'kind', 'year', 'score', 'release_date', 'rank', 'genres', 'regions', 'item', 'fetched_at'] });
+    }
+    aborted();
   });
   return { imported: unique.length };
 };
@@ -40,7 +46,7 @@ exports.status = async () => {
   const counts = await SeriesCatalog.findAll({ attributes: ['source', [fn('COUNT', col('series_id')), 'count'], [fn('MAX', col('fetched_at')), 'lastFetchedAt']], group: ['source'], raw: true });
   return { total: counts.reduce((sum, row) => sum + Number(row.count), 0), sources: Object.entries(PLATFORMS).map(([source, platform]) => {
     const row = counts.find(row => row.source === source);
-    return { source, label: platform.label, count: Number(row?.count || 0), lastFetchedAt: row?.lastFetchedAt || null, live: Boolean(platform.live) };
+    return { source, label: platform.label, count: Number(row?.count || 0), lastFetchedAt: row?.lastFetchedAt || null, live: Boolean(platform.live || platform.keywordLive) };
   }) };
 };
 exports.normalize = normalize;

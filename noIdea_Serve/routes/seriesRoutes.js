@@ -2,6 +2,7 @@ const router = require('express').Router();
 const service = require('../services/seriesSearchService');
 const library = require('../services/seriesLibraryService');
 router.use((req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); });
+router.use('/books', require('./bookRoutes'));
 router.post('/playback', async (req, res, next) => {
   const controller = new AbortController();
   res.on('close', () => { if (!res.writableEnded) controller.abort(); });
@@ -60,7 +61,10 @@ router.delete('/library/:id', async (req, res, next) => {
   try { res.json({ status: 200, data: await library.remove(req.userId, req.params.id) }); } catch (error) { next(error); }
 });
 router.get('/', async (req, res, next) => {
-  try { res.json({ status: 200, data: await service.search(req.query) }); } catch (error) { next(error); }
+  const controller = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+  try { const data = await service.search(req.query, controller.signal); if (!controller.signal.aborted) res.json({ status: 200, data }); }
+  catch (error) { if (!controller.signal.aborted) next(error); }
 });
 router.get('/poster', async (req, res, next) => {
   const controller = new AbortController();

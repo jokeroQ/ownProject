@@ -14,11 +14,11 @@
         Array.from(title)[0] || '剧'
       }}</span
       ><small aria-hidden="true">{{ placeholder }}</small
-      ><el-tooltip v-if="failed && retryable" content="重新加载海报" :trigger-keys="[]"
+      ><el-tooltip v-if="failed && retryable" :content="`重新加载${noun}`" :trigger-keys="[]"
         ><el-button
           class="app-icon-button"
           :icon="Refresh"
-          aria-label="重新加载海报"
+          :aria-label="`重新加载${noun}`"
           @click.stop="retry" /></el-tooltip
     ></span>
   </span>
@@ -27,10 +27,17 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Refresh } from '@element-plus/icons-vue';
 import { seriesPosters } from '@/api/seriesPoster';
-const props = defineProps<{ src: string; title: string; retryable?: boolean; eager?: boolean }>();
+const props = defineProps<{
+  src: string;
+  title: string;
+  retryable?: boolean;
+  eager?: boolean;
+  kind?: 'book';
+}>();
+const noun = computed(() => (props.kind === 'book' ? '封面' : '海报'));
 const failed = ref(false);
 const placeholder = computed(() =>
-  !props.src ? '暂无海报' : failed.value ? '海报暂不可用' : '海报加载中',
+  !props.src ? `暂无${noun.value}` : failed.value ? `${noun.value}暂不可用` : `${noun.value}加载中`,
 );
 const host = ref<HTMLElement | null>(null),
   displayUrl = ref('');

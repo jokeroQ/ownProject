@@ -21,13 +21,35 @@ test('不执行分享页/解析脚本，不接受伪域名、私网、凭据、�
 });
 
 test('补充经来源详情核实的动漫媒体域名，同时继续阻止分享页及相似域名', () => {
-  for (const [provider, host] of [['cms360', 'vod.360zyx.vip'], ['cmsLz', 'v.cdnlz14.com'], ['cmsLz', 'v.lzcdn26.com']]) {
+  for (const [provider, host] of [['cms360', 'vod.360zyx.vip'], ['cms360', 'vod.guoluche.com'], ['cmsLz', 'v.cdnlz14.com'], ['cmsLz', 'v.lzcdn26.com'], ['cmsLz', 'vip1.lz-cdn5.com'], ['cmsLz', 'v.cdnlz17.com']]) {
     const episodes = parseEpisodes({ ...row, vod_play_url: `第01集$https://${host}/anime/e1.m3u8` }, provider);
     assert.equal(episodes.length, 1);
     assert.equal(normalizeManifest({ id: 'bangumi:400602', sources: [{ id: 'anime', label: '动漫', episodes }] }, 'bangumi:400602', {}).sources[0].episodes[0].available, true);
     assert.equal(mediaUrl(`https://${host}.evil.test/e1.m3u8`, provider), '');
     assert.equal(mediaUrl(`https://${host}/share/e1`, provider), '');
   }
+});
+
+test('首屏只有续季/剧场版时，在有相关结果的后续页继续查找原季，并限制每源最多三次请求', async () => {
+  const calls = [];
+  const cms = createCmsProviders({ request: async url => {
+    const target = new URL(url); calls.push(target);
+    const page = Number(target.searchParams.get('pg'));
+    return { code: 1, pagecount: 50, list: [{ ...row, vod_name: page === 1 ? '测试剧 第二季' : '测试剧 第一季', vod_year: page === 1 ? '2027' : '2026' }] };
+  } });
+  const result = await cms.search({ title: '测试剧', year: 2026, kind: 'tv' });
+  assert.equal(result.items.filter(item => item.year === 2026).length, 2);
+  assert.ok(calls.some(url => url.searchParams.get('pg') === '2'));
+  assert.ok(calls.length <= 6);
+  const onlyNoise = createCmsProviders({ request: async () => ({ code: 1, pagecount: 50, list: [{ ...row, vod_name: '完全不相关' }] }) });
+  assert.equal((await onlyNoise.search({ title: '测试剧', year: 2026 })).items.length, 2);
+});
+
+test('动画电影与TV动画类型分开，不能因中文名称相同而混入同年的电影版本', async () => {
+  const cms = createCmsProviders({ request: async () => ({ code: 1, list: [{ ...row, type_name: '动画片' }] }) });
+  const result = await cms.search({ title: row.vod_name, year: 2026, kind: 'tv' });
+  assert.ok(result.items.every(item => item.kind === 'movie'));
+  assert.equal(require('../services/seriesDiscoveryProviders').matchCandidate({ title: row.vod_name, year: 2026, kind: 'tv' }, result.items[0]).state, 'reject');
 });
 
 test('采集优先查询核实过的中文别名，补查原名并将匹配项排在噪声结果之前', async () => {

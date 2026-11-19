@@ -9,7 +9,8 @@ test('片单验证拒绝身份注入、未知状态、非法标识及不匹配�
   const patch = validatePatch(item.id, { favorite: true, watchStatus: 'want', item });
   assert.equal(patch.item.ratingState, 'rated');
   assert.equal(patch.item.sourceLabel, '豆瓣');
-  for (const body of [null, [], {}, { favorite: 'true' }, { watchStatus: 'watched' }, { favorite: true, userId: 2 }, { favorite: true, item: { ...item, id: 'douban:54321' } }, { favorite: true, item: { ...item, url: 'javascript:alert(1)' } }, { favorite: true, item: { ...item, url: 'https://movie.douban.com.evil.test/' } }]) assert.throws(() => validatePatch(item.id, body), { status: 400 });
+  assert.equal(validatePatch(item.id, { item, watchStatus: 'watched' }).watch_status, 'watched');
+  for (const body of [null, [], {}, { favorite: 'true' }, { watchStatus: 'invalid' }, { favorite: true, userId: 2 }, { favorite: true, item: { ...item, id: 'douban:54321' } }, { favorite: true, item: { ...item, url: 'javascript:alert(1)' } }, { favorite: true, item: { ...item, url: 'https://movie.douban.com.evil.test/' } }]) assert.throws(() => validatePatch(item.id, body), { status: 400 });
   for (const id of ['douban:../1', 'other:123', ['douban:1'], 'constructor:a']) assert.throws(() => validatePatch(id, { favorite: true }), { status: 400 });
   assert.equal(validateItem({ ...item, score: 0 }).score, null);
   assert.equal(validateItem({ ...item, poster: 'http://localhost/a.png' }).poster, '');

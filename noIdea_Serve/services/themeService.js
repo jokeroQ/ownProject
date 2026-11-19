@@ -20,9 +20,9 @@ const removeFile = async file => {
 async function change(userId, operation) {
   return sequelize.transaction(async transaction => {
     // Serialize changes even when the user's theme row does not exist yet.
-    await User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
+    const user = await User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
     const [theme] = await UserTheme.findOrCreate({ where: { user_id: userId }, transaction });
-    return operation(theme, transaction);
+    return operation(theme, transaction, user);
   });
 }
 exports.get = async userId => serialize(await UserTheme.findByPk(userId));
@@ -38,7 +38,8 @@ const themeValues = values => {
 exports.update = async (userId, values) => {
   const settings = themeValues(values);
   if (values.removeBackground !== undefined && typeof values.removeBackground !== 'boolean') throw error('移除背景参数不正确');
-  const result = await change(userId, async (theme, transaction) => {
+  const result = await change(userId, async (theme, transaction, user) => {
+    checkColorAccess(user, theme.color_cards, settings.color_cards);
     const oldFile = values.removeBackground ? theme.background_file : null;
     await theme.update({ ...settings, ...(values.removeBackground ? { background_file: null } : {}) }, { transaction });
     return { oldFile, theme: serialize(theme) };
@@ -63,7 +64,8 @@ exports.upload = async (userId, buffer, values) => {
   await fs.writeFile(filePath(file), output, { flag: 'wx' });
   let result;
   try {
-    result = await change(userId, async (theme, transaction) => {
+    result = await change(userId, async (theme, transaction, user) => {
+      checkColorAccess(user, theme.color_cards, settings.color_cards);
       const oldFile = theme.background_file;
       await theme.update({ ...settings, background_file: file }, { transaction });
       return { oldFile, theme: serialize(theme) };
@@ -79,7 +81,8 @@ exports.background = async userId => {
   catch (err) { if (err.code === 'ENOENT') throw error('背景图片已丢失，请重新上传', 404); throw err; }
 };
 exports.removeBackground = async (userId, reset = false) => {
-  const result = await change(userId, async (theme, transaction) => {
+  const result = await change(userId, async (theme, transaction, user) => {
+    if (reset) checkColorAccess(user, theme.color_cards, []);
     const oldFile = theme.background_file;
     await theme.update({ background_file: null,
       ...(reset ? { mode: DEFAULTS.mode, primary_color: DEFAULTS.primaryColor, overlay: DEFAULTS.overlay, color_cards: null } : {}),
@@ -89,3 +92,9 @@ exports.removeBackground = async (userId, reset = false) => {
   await removeFile(result.oldFile);
   return result.theme;
 };
+
+function checkColorAccess(user, previous, next) {
+  if (next === undefined || JSON.stringify(previous || []) === JSON.stringify(next || [])) return;
+  const access = require('./featurePermissions').effectivePermissions(user).test;
+  if (!access.view || !access.edit) throw error('当前账号没有修改色卡的权限', 403);
+}

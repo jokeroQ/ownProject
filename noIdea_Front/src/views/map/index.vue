@@ -21,6 +21,7 @@
       <PageBackButton @click="goBack" />
       <div class="map-heading app-page__heading">
         <h1 class="app-page__title">可视化地图</h1>
+        <FeatureAccessHint compact />
         <p class="app-page__description">缩放显示城市 · 点击标记编辑</p>
       </div>
     </header>
@@ -31,6 +32,7 @@
         :trigger-keys="[]"
         ><span
           ><el-button
+            v-edit-access="'map'"
             class="map-icon-button app-icon-button"
             :class="{ 'is-marking': marking }"
             :icon="Location"
@@ -189,6 +191,10 @@ import {
 import { useMapMarkers, type MapMarker, type MarkerEdit } from './useMapMarkers';
 import MapMarkerDialogs from './MapMarkerDialogs.vue';
 import { themeState } from '@/utils/theme';
+import { useFeatureAccess } from '@/utils/featureAccess';
+const { canEdit } = useFeatureAccess('map');
+
+import FeatureAccessHint from '@/components/permissions/FeatureAccessHint.vue';
 
 defineOptions({ name: 'VisualMapPage' });
 use([GeoComponent, ScatterChart, SVGRenderer]);
@@ -270,37 +276,13 @@ const color = (variable: string) =>
   getComputedStyle(document.documentElement).getPropertyValue(variable).trim();
 const geoOption = () => (chart?.getOption()?.geo as GeoComponentOption[] | undefined)?.[0];
 const canShowLabels = () =>
-  cityLevel.value
-    ? currentZoom.value >= ((mapElement.value?.clientWidth || 0) < 600 ? 6 : 4.5)
-    : ((mapElement.value?.clientWidth || 0) >= 600 &&
-        (mapElement.value?.clientHeight || 0) >= 400) ||
-      currentZoom.value >= 3;
+  cityLevel.value ||
+  ((mapElement.value?.clientWidth || 0) >= 600 && (mapElement.value?.clientHeight || 0) >= 400) ||
+  currentZoom.value >= CITY_ZOOM;
 
 function labelOverrides(): NonNullable<GeoComponentOption['regions']> {
   const overrides: NonNullable<GeoComponentOption['regions']> = [];
-  if (cityLevel.value && labelsVisible && chart && mapElement.value) {
-    const occupied: { x: number; y: number; width: number }[] = [];
-    const regions = [...(currentMap.value?.regions || [])].sort(
-      (a, b) => Number(b.name === selectedName.value) - Number(a.name === selectedName.value),
-    );
-    for (const region of regions) {
-      const point = region.center && chart.convertToPixel({ geoId: 'china' }, region.center);
-      const width = region.name.length * 11 + 8;
-      const show =
-        Array.isArray(point) &&
-        point[0] >= width / 2 &&
-        point[0] <= mapElement.value.clientWidth - width / 2 &&
-        point[1] >= 12 &&
-        point[1] <= mapElement.value.clientHeight - 12 &&
-        !occupied.some(
-          (other) =>
-            Math.abs(other.y - point[1]) < 22 &&
-            Math.abs(other.x - point[0]) < (other.width + width) / 2,
-        );
-      if (show) occupied.push({ x: point[0], y: point[1], width });
-      overrides.push({ name: region.name, label: { show: Boolean(show) } });
-    }
-  } else if (!cityLevel.value) {
+  if (!cityLevel.value) {
     overrides.push(
       ...['北京市', '天津市', '上海市', '香港特别行政区', '澳门特别行政区'].map((name) => ({
         name,
@@ -581,6 +563,7 @@ function retryMap() {
   else void initMap();
 }
 function saveMarker(draft: MarkerEdit) {
+  if (!canEdit.value) return false;
   const existing = markers.value.find((marker) => marker.id === draft.id);
   if (!existing || !country.value) {
     ElMessage.warning('该标记已不存在');
@@ -935,7 +918,7 @@ onBeforeUnmount(() => {
     top: 10px;
     left: 12px;
   }
-  .map-heading p {
+  .map-heading .app-page__description {
     display: none;
   }
   .map-header-actions {
@@ -971,7 +954,7 @@ onBeforeUnmount(() => {
   }
 }
 @media (max-width: 600px), (max-height: 450px) {
-  .map-heading p {
+  .map-heading .app-page__description {
     display: none;
   }
 }

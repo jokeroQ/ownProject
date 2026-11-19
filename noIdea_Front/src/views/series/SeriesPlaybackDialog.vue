@@ -24,9 +24,14 @@
         :key="item.id"
         :item="item"
         :disabled="loading"
-        @saved="load(true)"
+        :searching="loading && finding"
+        :result="discovery"
+        @saved="acceptDiscovery"
       />
-      <p v-if="loading" class="playback-hint" role="status">正在获取最新分集和播放入口…</p>
+      <p v-if="feedback" class="playback-hint" role="status">{{ feedback }}</p>
+      <p v-if="loading" class="playback-hint" role="status">
+        {{ finding ? '正在匹配作品并查找可播放分集…' : '正在获取最新分集和播放入口…' }}
+      </p>
       <div v-else-if="error" class="app-empty" role="alert">
         <p class="app-empty__title">片源暂时无法读取</p>
         <p class="app-empty__description">{{ error }}</p>
@@ -35,8 +40,16 @@
       <template v-else-if="result">
         <p v-for="notice in result.notices" :key="notice" class="playback-hint">{{ notice }}</p>
         <div v-if="!result.sources.length" class="app-empty">
-          <p class="app-empty__title">暂无可用分集</p>
-          <p class="app-empty__description">可先前往作品来源查看。</p>
+          <p class="app-empty__title">
+            {{ pendingCount ? '找到候选片源，尚未加载分集' : '暂未匹配到可播放分集' }}
+          </p>
+          <p class="app-empty__description">
+            {{
+              pendingCount
+                ? '请核对上方作品版本并确认加入，也可重新查找。'
+                : '已尝试查找当前接入的来源，可重新查找或前往原平台。'
+            }}
+          </p>
         </div>
         <template v-else>
           <form class="app-form" @submit.prevent>
@@ -137,7 +150,10 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { Refresh, TopRight } from '@element-plus/icons-vue';
 import {
   fetchSeriesPlayback,
+  fetchSeriesDiscovery,
+  discoverSeriesSources,
   type SeriesEpisode,
+  type SeriesDiscovery,
   type SeriesItem,
   type SeriesPlayback,
 } from '@/api/series';
@@ -148,8 +164,15 @@ import SeriesSourceDiscovery from './SeriesSourceDiscovery.vue';
 const props = defineProps<{ modelValue: boolean; item: SeriesItem | null }>();
 defineEmits<{ 'update:modelValue': [value: boolean] }>();
 const result = ref<SeriesPlayback | null>(null),
+  discovery = ref<SeriesDiscovery | null>(null),
   loading = ref(false),
+  finding = ref(false),
+  feedback = ref(''),
   error = ref('');
+const pendingCount = computed(
+  () =>
+    discovery.value?.candidates.filter((candidate) => candidate.status === 'review').length || 0,
+);
 const sourceId = ref(''),
   season = ref(1),
   activeId = ref('');
@@ -167,10 +190,52 @@ const latest = computed(() => episodes.value.filter(isAvailable).at(-1));
 const formatDate = (value: string) => new Date(value).toLocaleString('zh-CN');
 function isAvailable(episode: SeriesEpisode) {
   return (
-    episode.available && (!episode.expiresAt || Date.parse(episode.expiresAt) > Date.now() + 5000)
+    episode.available &&
+    (!episode.availableAt || Date.parse(episode.availableAt) <= Date.now()) &&
+    (!episode.expiresAt || Date.parse(episode.expiresAt) > Date.now() + 5000)
   );
 }
 let controller: AbortController | undefined;
+function combineSources(base: SeriesPlayback, saved: SeriesDiscovery | null): SeriesPlayback {
+  const sources = [
+    ...new Map(
+      [...base.sources, ...(saved?.sources || [])].map((source) => [source.id, source]),
+    ).values(),
+  ];
+  sources.sort(
+    (a, b) =>
+      Number(b.episodes.some((episode) => episode.type !== 'external' && isAvailable(episode))) -
+        Number(a.episodes.some((episode) => episode.type !== 'external' && isAvailable(episode))) ||
+      b.episodes.length - a.episodes.length,
+  );
+  return {
+    ...base,
+    sources,
+    notices: base.sources.length
+      ? base.notices
+      : sources.length || saved?.checkedAt
+        ? []
+        : base.notices,
+  };
+}
+function showResult(data: SeriesPlayback) {
+  result.value = data;
+  sourceId.value = data.sources[0]?.id || '';
+  season.value = data.sources[0]?.episodes[0]?.season || 1;
+}
+function acceptDiscovery(data: SeriesDiscovery) {
+  if (!props.item || data.id !== props.item.id || !props.modelValue) return;
+  discovery.value = data;
+  feedback.value = '';
+  const base = result.value || {
+    id: data.id,
+    sources: [],
+    notices: [],
+    fetchedAt: new Date().toISOString(),
+  };
+  showResult(combineSources(base, data));
+  error.value = '';
+}
 watch(sourceId, () => {
   season.value = seasons.value[0] || 1;
   activeId.value = '';
@@ -184,19 +249,60 @@ async function load(refresh = false) {
   const request = new AbortController();
   controller = request;
   loading.value = true;
+  finding.value = false;
+  feedback.value = '';
   error.value = '';
   result.value = null;
   activeId.value = '';
   try {
-    const data = await fetchSeriesPlayback(props.item, refresh, request.signal);
+    const [playback, saved] = await Promise.allSettled([
+      fetchSeriesPlayback(props.item, refresh, request.signal, true),
+      fetchSeriesDiscovery(props.item.id, request.signal, true),
+    ]);
     if (request.signal.aborted) return;
-    result.value = data;
-    sourceId.value = data.sources[0]?.id || '';
-    season.value = data.sources[0]?.episodes[0]?.season || 1;
+    discovery.value = saved.status === 'fulfilled' ? saved.value : null;
+    const base =
+      playback.status === 'fulfilled'
+        ? playback.value
+        : { id: props.item.id, sources: [], fetchedAt: new Date().toISOString(), notices: [] };
+    let data = combineSources(base, discovery.value);
+    if (
+      !data.sources.some((source) =>
+        source.episodes.some((episode) => episode.type !== 'external' && isAvailable(episode)),
+      )
+    ) {
+      finding.value = true;
+      try {
+        const expiredSavedVideo = discovery.value?.sources.some((source) =>
+          source.episodes.some((episode) => episode.type !== 'external'),
+        );
+        const found = await discoverSeriesSources(
+          props.item,
+          request.signal,
+          refresh || Boolean(expiredSavedVideo),
+          true,
+        );
+        if (request.signal.aborted) return;
+        discovery.value = found;
+        data = combineSources(base, found);
+      } catch (cause) {
+        if (request.signal.aborted) return;
+        if (!data.sources.length) throw cause;
+        feedback.value = getErrorMessage(cause, '自动查找暂不可用，已有线路保留。');
+      }
+    }
+    if (request.signal.aborted) return;
+    if (playback.status === 'rejected' && !data.sources.length) throw playback.reason;
+    if (saved.status === 'rejected')
+      feedback.value = '个人片源记录暂不可读取，当前展示其余查找结果。';
+    showResult(data);
   } catch (cause) {
     if (!request.signal.aborted) error.value = getErrorMessage(cause, '请检查片源接口后重试');
   } finally {
-    if (controller === request) loading.value = false;
+    if (controller === request) {
+      loading.value = false;
+      finding.value = false;
+    }
   }
 }
 watch(
@@ -204,6 +310,8 @@ watch(
   ([visible]) => {
     controller?.abort();
     result.value = null;
+    discovery.value = null;
+    feedback.value = '';
     activeId.value = '';
     if (visible) void load();
   },

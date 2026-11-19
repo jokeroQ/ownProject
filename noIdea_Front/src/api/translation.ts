@@ -14,7 +14,30 @@ export interface TranslationResult {
   source: string;
   target: string;
   provider: string;
+  historySaved?: boolean;
 }
+export interface TranslationHistoryItem {
+  id: number;
+  original: string;
+  translated: string;
+  source: string;
+  target: string;
+  provider: string;
+  createdAt: string;
+}
+export const getTranslationHistory = async (signal?: AbortSignal) =>
+  (
+    await apiClient.get<ApiResponse<{ items: TranslationHistoryItem[]; limit: number }>>(
+      '/translation/history',
+      { signal },
+    )
+  ).data.data;
+export const clearTranslationHistory = async () =>
+  (
+    await apiClient.delete<ApiResponse<{ items: TranslationHistoryItem[]; limit: number }>>(
+      '/translation/history',
+    )
+  ).data.data;
 export const getTranslationLanguages = async (signal: AbortSignal) =>
   (
     await apiClient.get<

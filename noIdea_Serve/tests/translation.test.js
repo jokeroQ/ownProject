@@ -45,8 +45,35 @@ test('翻译：认证、接口错误、迁移幂等与账号模板', async t => 
       const body = { text: '你好\n\n世界', source: 'zh-CN', target: 'en' };
       assert.equal((await request('POST', '/translation', token, { ...body, url: 'http://127.0.0.1' })).status, 400); assert.equal(calls, 0);
       const result = await request('POST', '/translation', token, body); assert.equal(result.status, 200); assert.equal(result.body.data.text, 'Hello\n\nWorld'); assert.match(result.headers.get('cache-control'), /no-store/);
+      assert.equal(result.body.data.historySaved, true);
       mode = 'quota'; const limited = await request('POST', '/translation', token, body); assert.equal(limited.status, 429); assert.match(limited.body.message, /额度/); assert.equal(limited.body.data, undefined);
       mode = 'down'; const unavailable = await request('POST', '/translation', token, body); assert.equal(unavailable.status, 502); assert.match(unavailable.body.message, /无法连接/); assert.ok(!unavailable.body.message.includes('secret-network-detail'));
+      const history = await request('GET', '/translation/history', token);
+      assert.equal(history.body.data.items.length, 1, '失败及额度不足不写历史');
+      assert.equal(history.body.data.items[0].original, body.text);
+      assert.equal(history.body.data.items[0].translated, 'Hello\n\nWorld');
+    });
+    await t.test('历史按账号保留最新50条，并发写入不越界，长译文不截断，取消不入库且可清空', async () => {
+      const history = require('../services/translationHistoryService');
+      const owner = await models.User.findOne({ where: { username: 'cara' } });
+      for (let index = 0; index < 45; index++) await history.record(owner.id, { text: `原文${index}` }, { text: `译文${index}`, source: 'zh-CN', target: 'en', provider: 'MyMemory' });
+      await Promise.all(Array.from({ length: 10 }, (_, index) => history.record(owner.id, { text: `并发原文${index}` }, { text: '译'.repeat(24000), source: 'zh-CN', target: 'en', provider: 'MyMemory' })));
+      const response = await request('GET', '/translation/history', token);
+      assert.equal(response.body.data.limit, 50); assert.equal(response.body.data.items.length, 50);
+      assert.equal(response.body.data.items[0].translated.length, 24000);
+      assert.equal(await models.TranslationHistory.count({ where: { user_id: owner.id } }), 50);
+      assert.ok(!response.body.data.items.some(item => item.original === '你好\n\n世界'));
+      const controller = new AbortController(); controller.abort();
+      await assert.rejects(history.record(owner.id, { text: '已取消' }, { text: '不应保存', source: 'zh-CN', target: 'en', provider: 'MyMemory' }, controller.signal));
+      assert.equal(await models.TranslationHistory.count({ where: { user_id: owner.id } }), 50);
+      const bob = (await request('POST', '/users/login', null, { username: 'translation-bob', password: 'test-password' })).body.token;
+      assert.equal((await request('GET', '/translation/history', bob)).body.data.items.length, 0);
+      await request('DELETE', '/translation/history', bob);
+      assert.equal((await request('GET', '/translation/history', token)).body.data.items.length, 50);
+      assert.equal((await request('GET', '/translation/history')).status, 401);
+      await request('DELETE', '/translation/history', token);
+      assert.equal((await request('GET', '/translation/history', token)).body.data.items.length, 0);
+      await migrate(); assert.equal(await models.TranslationHistory.count(), 0);
     });
     await t.test('入口移动后重跑保留位置且不重复', async () => {
       const entry = await models.MenuList.findOne({ where: { targetUrl: '/translation' } });

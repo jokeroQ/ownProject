@@ -5,6 +5,7 @@
         <PageBackButton @click="goBack" />
         <div class="todo-heading app-page__heading">
           <h1 class="app-page__title">待办清单</h1>
+          <FeatureAccessHint />
           <p class="app-page__description">安排每天、每周的小事，也记下随时想做的事。</p>
         </div>
         <el-tooltip content="刷新清单" :trigger-keys="[]"
@@ -40,7 +41,12 @@
           >
         </section>
       </section>
-      <form class="quick-add app-toolbar" aria-label="快速添加待办" @submit.prevent="submitAdd">
+      <form
+        v-edit-access="'todos'"
+        class="quick-add app-toolbar"
+        aria-label="快速添加待办"
+        @submit.prevent="submitAdd"
+      >
         <el-input
           v-model="newTitle"
           :placeholder="addPlaceholder"
@@ -97,6 +103,7 @@
             /></el-select>
             <el-tooltip content="清理已完成的普通待办，每日和每周事项会保留" :trigger-keys="[]"
               ><el-button
+                v-edit-access="'todos'"
                 class="app-icon-button todo-icon"
                 :icon="Delete"
                 aria-label="清理已完成"
@@ -166,6 +173,7 @@
                         :content="item.completed ? '恢复待办' : '标记完成'"
                         :trigger-keys="[]"
                         ><button
+                          v-edit-access="'todos'"
                           class="todo-check"
                           type="button"
                           role="checkbox"
@@ -179,6 +187,7 @@
                     </td>
                     <td>
                       <button
+                        v-edit-access="'todos'"
                         type="button"
                         class="todo-title"
                         :disabled="busy.has(item.id) || loading"
@@ -231,6 +240,7 @@
                       <div class="todo-actions app-table__row-actions">
                         <el-tooltip content="编辑" :trigger-keys="[]"
                           ><el-button
+                            v-edit-access="'todos'"
                             class="app-icon-button todo-icon"
                             :icon="Edit"
                             :aria-label="`编辑：${item.title}`"
@@ -239,6 +249,7 @@
                         /></el-tooltip>
                         <el-tooltip content="删除" :trigger-keys="[]"
                           ><el-button
+                            v-edit-access="'todos'"
                             class="app-icon-button todo-icon delete-icon"
                             :icon="Delete"
                             :aria-label="`删除：${item.title}`"
@@ -309,6 +320,7 @@
           ><el-input
             id="todo-note-detail"
             v-model="notesDraft"
+            :readonly="!canEdit"
             type="textarea"
             :rows="6"
             maxlength="2000"
@@ -320,7 +332,7 @@
       </form>
       <template #footer
         ><el-button :disabled="notesSaving" @click="notesVisible = false">取消</el-button
-        ><el-button type="primary" :loading="notesSaving" @click="saveNotes"
+        ><el-button v-edit-access="'todos'" type="primary" :loading="notesSaving" @click="saveNotes"
           >保存</el-button
         ></template
       >
@@ -335,7 +347,7 @@
       :show-close="!saving"
       @opened="titleInput?.focus()"
     >
-      <form class="todo-edit-form app-form" @submit.prevent="saveEditor">
+      <form v-edit-access="'todos'" class="todo-edit-form app-form" @submit.prevent="saveEditor">
         <div class="editor-field app-form-row">
           <label for="todo-title">事项</label
           ><el-input
@@ -421,6 +433,7 @@
       <template #footer
         ><el-button :disabled="saving" @click="editorVisible = false">取消</el-button
         ><el-button
+          v-edit-access="'todos'"
           type="primary"
           :loading="saving"
           :disabled="!draft.title.trim()"
@@ -469,6 +482,11 @@ import {
 } from '@/api/todos';
 import { getErrorMessage, showErrorMessage } from '@/utils/errors';
 import { datePickerPopperOptions } from '@/utils/ui';
+import { useFeatureAccess } from '@/utils/featureAccess';
+const { canEdit } = useFeatureAccess('todos');
+
+import FeatureAccessHint from '@/components/permissions/FeatureAccessHint.vue';
+
 defineOptions({ name: 'TodoListPage' });
 const route = useRoute(),
   router = useRouter();
@@ -643,11 +661,13 @@ function turnPage(direction: number) {
   void load();
 }
 function submitAdd() {
+  if (!canEdit.value) return;
   if (adding.value || saving.value) return;
   if (newTitle.value.trim()) void add();
   else openEditor();
 }
 async function add() {
+  if (!canEdit.value) return;
   const title = newTitle.value.trim();
   if (!title || adding.value || saving.value) return;
   adding.value = true;
@@ -683,6 +703,7 @@ function openNotes(item: Todo) {
   notesVisible.value = true;
 }
 async function saveNotes() {
+  if (!canEdit.value) return;
   if (notesSaving.value || !notesItem.value) return;
   const id = notesItem.value.id;
   notesSaving.value = true;
@@ -723,6 +744,7 @@ function openEditor(item?: Todo) {
   editorVisible.value = true;
 }
 async function saveEditor() {
+  if (!canEdit.value) return;
   if (saving.value || !draft.title.trim()) return;
   saving.value = true;
   try {
@@ -747,6 +769,7 @@ async function saveEditor() {
   }
 }
 async function toggle(item: Todo) {
+  if (!canEdit.value) return;
   if (busy.value.has(item.id) || loading.value || clearing.value) return;
   busy.value.add(item.id);
   try {
@@ -762,6 +785,7 @@ async function toggle(item: Todo) {
   }
 }
 async function remove(item: Todo) {
+  if (!canEdit.value) return;
   if (busy.value.has(item.id)) return;
   try {
     await ElMessageBox.confirm(
@@ -791,6 +815,7 @@ async function remove(item: Todo) {
   }
 }
 async function clearDone() {
+  if (!canEdit.value) return;
   if (clearing.value || !data.value?.clearableCount) return;
   try {
     await ElMessageBox.confirm(

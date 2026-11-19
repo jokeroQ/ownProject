@@ -96,6 +96,22 @@ module.exports = async ({ page, api, artifacts }) => {
       console.log(`PASS: ${theme} ${size.width}×${size.height} ${size.fits ? '一屏填满' : '最小高度与滚动兜底'}、框内滚动、窗口缩放与下拉框边界`);
     }
   }
+  const { User } = require('../models'), owner = await User.findOne({ where: { username: 'cara' } });
+  for (let index = 0; index < 51; index++) await require('../services/translationHistoryService').record(owner.id, { text: '历史原文' + index }, { text: 'History result ' + index, source: 'zh-CN', target: 'en', provider: 'MyMemory' });
+  await page.getByRole('button', { name: '翻译历史', exact: true }).click();
+  const history = page.getByRole('dialog', { name: '翻译历史', exact: true });
+  await history.getByText('历史原文50', { exact: true }).waitFor(); assert.equal(await history.locator('.translation-history__item').count(), 50);
+  await snapshot('translation-history-844x390');
+  for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 1280, height: 900 }]) { await page.setViewportSize(size); await snapshot('translation-history-' + size.width); }
+  await history.locator('.translation-history__item').first().getByRole('button').click();
+  assert.equal(await input.inputValue(), '历史原文50'); assert.equal(await output.inputValue(), 'History result 50');
+  await page.reload(); await page.getByRole('button', { name: '翻译历史', exact: true }).click(); await history.getByText('历史原文50', { exact: true }).waitFor();
+  await history.getByRole('button', { name: '清空翻译历史', exact: true }).click();
+  await page.getByRole('dialog', { name: '清空翻译历史', exact: true }).getByRole('button', { name: '取消', exact: true }).click(); assert.equal(await history.locator('.translation-history__item').count(), 50);
+  await history.getByRole('button', { name: '清空翻译历史', exact: true }).click();
+  await page.getByRole('dialog', { name: '清空翻译历史', exact: true }).getByRole('button', { name: '清空', exact: true }).click(); await history.getByText('暂无翻译历史', { exact: true }).waitFor();
+  await history.getByRole('button', { name: '关闭', exact: true }).click(); await history.waitFor({ state: 'hidden' });
+  console.log('PASS: 最近50条翻译历史、完整恢复、刷新持久化、清空确认及取消保留');
   await page.getByRole('button', { name: '返回收藏', exact: true }).click(); await page.waitForURL(url => url.pathname === '/home'); assert.equal(new URL(page.url()).searchParams.get('category'), String(category.id));
   assert.deepEqual(errors, []);
 };

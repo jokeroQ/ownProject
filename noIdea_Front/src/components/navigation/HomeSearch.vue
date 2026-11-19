@@ -105,6 +105,7 @@ import { Right, Search, TopRight } from '@element-plus/icons-vue';
 import BookmarkIcon from '@/components/label/BookmarkIcon.vue';
 import type { Menu } from '@/utils/types';
 import { searchPages, searchTarget, type PageSearchEntry } from '@/utils/pageSearch';
+import { canViewPage } from '@/utils/featureAccess';
 
 const props = defineProps<{ menus: Menu[]; isAdmin: boolean; activeCategory: string }>();
 const router = useRouter();
@@ -134,6 +135,7 @@ const entries = computed<PageSearchEntry[]>(() => {
       const target = searchTarget(bookmark.targetUrl.trim(), origin);
       if (!target) continue;
       const route = target.internal ? router.resolve(target.href) : undefined;
+      if (route && !canViewPage(route.path)) continue;
       if (route?.meta.requiresAdmin && !props.isAdmin) continue;
       items.push({
         id: `bookmark-${bookmark.id}`,
@@ -154,6 +156,7 @@ const entries = computed<PageSearchEntry[]>(() => {
       route.path === '/home' ||
       route.redirect ||
       /[:*]/.test(route.path) ||
+      !canViewPage(route.path) ||
       (route.meta.requiresAdmin && !props.isAdmin) ||
       bookmarked.has(route.path)
     )

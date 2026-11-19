@@ -2,6 +2,7 @@ const { createHash } = require('node:crypto');
 const { Op, fn, col, where } = require('sequelize');
 const { User, QuestionCategory, UserQuestion, sequelize } = require('../models');
 const { parseImport, validateQuestion, text } = require('./questionImports');
+const MAX_CATEGORIES = 100;
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 function id(value) {
   if (!['number', 'string'].includes(typeof value) || !/^[1-9]\d{0,9}$/.test(String(value)) || +value > 2147483647) fail('题目或分类标识不正确');
@@ -36,7 +37,7 @@ function categoryInput(body) {
 exports.createCategory = async (userId, body) => {
   const name = categoryInput(body);
   return withUser(userId, async transaction => {
-    if (await QuestionCategory.count({ where: { user_id: userId }, transaction }) >= 100) fail('每个账号最多创建100个分类', 409);
+    if (await QuestionCategory.count({ where: { user_id: userId }, transaction }) >= MAX_CATEGORIES) fail('每个账号最多创建100个分类', 409);
     const row = await QuestionCategory.create({ user_id: userId, name }, { transaction });
     return { id: row.id, name: row.name, count: 0 };
   });
@@ -54,11 +55,28 @@ exports.deleteCategory = (userId, value) => withUser(userId, async transaction =
   await row.destroy({ transaction });
   return { id: row.id };
 });
-function filters(userId, input) {
+async function resolveCategoryIds(userId, { categoryId, categoryIds }) {
+  let ids;
+  if (categoryIds === undefined) {
+    if (categoryId === undefined || categoryId === 'all') return [];
+    ids = [id(categoryId)];
+  } else {
+    if (categoryId !== undefined || typeof categoryIds !== 'string' || categoryIds.length > MAX_CATEGORIES * 11 - 1) {
+      fail('题目范围参数不正确');
+    }
+    const values = categoryIds.split(',');
+    if (values.length > MAX_CATEGORIES) fail('分类数量超过上限');
+    ids = [...new Set(values.map(id))];
+  }
+  const count = await QuestionCategory.count({ where: { id: { [Op.in]: ids }, user_id: userId } });
+  if (count !== ids.length) fail('分类不存在或已被删除', 404);
+  return ids;
+}
+function filters(userId, categoryIds, search) {
   const rules = [{ user_id: userId }];
-  if (input.categoryId !== undefined && input.categoryId !== 'all') rules.push({ category_id: id(input.categoryId) });
-  if (input.keyword !== undefined) {
-    const keyword = text(input.keyword, '搜索关键词', 120);
+  if (categoryIds.length) rules.push({ category_id: { [Op.in]: categoryIds } });
+  if (search !== undefined) {
+    const keyword = text(search, '搜索关键词', 120);
     if (keyword) rules.push(where(fn('LOCATE', keyword, col('question')), { [Op.gt]: 0 }));
   }
   return { [Op.and]: rules };
@@ -66,8 +84,8 @@ function filters(userId, input) {
 exports.list = async (userId, input = {}) => {
   const page = input.page ?? '1';
   if (typeof page !== 'string' || !/^[1-9]\d{0,3}$/.test(page) || +page > 1000) fail('页码不正确');
-  if (input.categoryId !== undefined && input.categoryId !== 'all') await ownedCategory(userId, input.categoryId);
-  const result = await UserQuestion.findAndCountAll({ where: filters(userId, input), order: [['id', 'DESC']], limit: 20, offset: (+page - 1) * 20 });
+  const categoryIds = await resolveCategoryIds(userId, input);
+  const result = await UserQuestion.findAndCountAll({ where: filters(userId, categoryIds, input.keyword), order: [['id', 'DESC']], limit: 20, offset: (+page - 1) * 20 });
   return { items: result.rows.map(questionDTO), total: result.count, page: +page, pageSize: 20 };
 };
 exports.get = async (userId, value) => {
@@ -115,7 +133,7 @@ exports.importQuestions = async (userId, category, buffer, format) => {
   });
 };
 exports.practice = async (userId, input = {}) => {
-  if (input.categoryId !== undefined && input.categoryId !== 'all') await ownedCategory(userId, input.categoryId);
-  const rows = await UserQuestion.findAll({ where: filters(userId, { categoryId: input.categoryId }), attributes: ['id'], order: [['id', 'ASC']], limit: 5000 });
+  const categoryIds = await resolveCategoryIds(userId, input);
+  const rows = await UserQuestion.findAll({ where: filters(userId, categoryIds), attributes: ['id'], order: [['id', 'ASC']], limit: 5000 });
   return { ids: rows.map(row => row.id) };
 };

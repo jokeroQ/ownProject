@@ -1,6 +1,6 @@
 <template>
-  <div class="admin-users-page app-page">
-    <div class="app-page__content">
+  <div class="admin-users-page app-page app-page--contained" tabindex="0" aria-label="用户管理页面">
+    <div class="app-page__content app-page__content--contained">
       <header class="admin-header app-page__header">
         <PageBackButton label="返回首页" @click="goBack" />
         <div class="admin-heading app-page__heading">
@@ -18,7 +18,7 @@
         <p>已清除页面中的用户信息，正在返回首页。</p>
         <PageBackButton label="返回首页" @click="goBack" />
       </section>
-      <section v-else class="users-card app-panel" aria-label="用户列表">
+      <section v-else class="users-card app-panel app-scroll-panel" aria-label="用户列表">
         <div class="users-toolbar app-toolbar app-panel__toolbar">
           <form class="user-search app-search" role="search" @submit.prevent="searchUsers">
             <label class="sr-only" for="admin-user-search">按用户名或邮箱搜索用户</label>
@@ -38,111 +38,140 @@
           <div class="user-count" aria-live="polite">
             共 {{ total }} 位用户 · {{ adminCount }} 位管理员
           </div>
+          <el-tooltip content="权限管理" :trigger-keys="[]"
+            ><el-button
+              class="app-icon-button"
+              :icon="Lock"
+              aria-label="权限管理"
+              @click="openPermissions()"
+          /></el-tooltip>
           <el-button class="refresh-button" :loading="loading" :disabled="busy" @click="loadUsers()"
             >刷新</el-button
           >
         </div>
-        <div v-if="listError" class="list-state" role="alert" data-admin-list-error>
-          <p>{{ listError }}</p>
-          <el-button data-admin-retry @click="loadUsers()">重新加载</el-button>
+        <div class="app-scroll-panel__body app-scroll-panel__body--table">
+          <div class="app-table-viewport">
+            <div v-if="listError" class="list-state app-empty" role="alert" data-admin-list-error>
+              <p>{{ listError }}</p>
+              <el-button data-admin-retry @click="loadUsers()">重新加载</el-button>
+            </div>
+            <div v-else-if="loading" class="list-state" role="status" data-admin-loading>
+              正在读取用户列表…
+            </div>
+            <div v-else-if="!users.length" class="list-state" data-admin-empty>
+              <h2>{{ keyword.trim() ? '没有找到匹配的用户' : '暂无用户' }}</h2>
+              <p>
+                {{
+                  keyword.trim() ? '试试其他用户名或邮箱，或清空搜索条件。' : '可以稍后刷新列表。'
+                }}
+              </p>
+            </div>
+            <div
+              v-else
+              class="users-table-scroll app-table-scroll"
+              data-admin-list
+              tabindex="0"
+              aria-label="用户列表滚动区域"
+            >
+              <table class="users-table app-table" aria-label="用户账号资料">
+                <caption class="sr-only">
+                  现有用户的账号资料、角色和管理操作
+                </caption>
+                <colgroup>
+                  <col class="user-column" />
+                  <col class="email-column" />
+                  <col class="role-column" />
+                  <col class="date-column" />
+                  <col class="actions-column" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">用户</th>
+                    <th scope="col">邮箱</th>
+                    <th scope="col">角色</th>
+                    <th scope="col">注册时间</th>
+                    <th scope="col" class="app-table__actions">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="user in users" :key="user.id" :data-admin-user="user.id">
+                    <td class="user-cell">
+                      <div class="user-name">
+                        <span class="user-avatar" aria-hidden="true">{{
+                          initial(user.username)
+                        }}</span>
+                        <div>
+                          <strong data-admin-user-name :title="user.username">{{
+                            user.username
+                          }}</strong
+                          ><span class="user-id"
+                            >ID {{ user.id
+                            }}<span v-if="user.id === currentUser?.id"> · 当前账号</span></span
+                          >
+                        </div>
+                      </div>
+                    </td>
+                    <td class="email-cell">
+                      <span :title="user.email">{{ user.email }}</span>
+                    </td>
+                    <td class="role-cell">
+                      <span class="role-tag" :class="user.role">{{
+                        user.role === 'admin' ? '管理员' : '普通用户'
+                      }}</span>
+                    </td>
+                    <td class="created-at">
+                      <time :datetime="user.createdAt">{{ formatCreatedAt(user.createdAt) }}</time>
+                    </td>
+                    <td class="actions-cell app-table__actions">
+                      <div class="row-actions app-table__row-actions">
+                        <el-tooltip content="功能权限" :trigger-keys="[]"
+                          ><el-button
+                            class="app-icon-button"
+                            :icon="Lock"
+                            aria-label="功能权限"
+                            :disabled="busy"
+                            @click="openPermissions(user)"
+                        /></el-tooltip>
+                        <el-tooltip
+                          content="编辑用户"
+                          placement="top"
+                          :show-after="250"
+                          :trigger-keys="[]"
+                        >
+                          <el-button
+                            data-admin-edit
+                            class="admin-icon-button app-icon-button"
+                            type="primary"
+                            :icon="Edit"
+                            aria-label="编辑用户"
+                            :disabled="busy"
+                            @click="openEdit(user)"
+                          />
+                        </el-tooltip>
+                        <el-tooltip
+                          content="重置密码"
+                          placement="top"
+                          :show-after="250"
+                          :trigger-keys="[]"
+                        >
+                          <el-button
+                            data-admin-reset-password
+                            class="admin-icon-button app-icon-button"
+                            :icon="Key"
+                            aria-label="重置密码"
+                            :disabled="busy"
+                            @click="openPassword(user)"
+                          />
+                        </el-tooltip>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
-        <div v-else-if="loading" class="list-state" role="status" data-admin-loading>
-          正在读取用户列表…
-        </div>
-        <div v-else-if="!users.length" class="list-state" data-admin-empty>
-          <h2>{{ keyword.trim() ? '没有找到匹配的用户' : '暂无用户' }}</h2>
-          <p>
-            {{ keyword.trim() ? '试试其他用户名或邮箱，或清空搜索条件。' : '可以稍后刷新列表。' }}
-          </p>
-        </div>
-        <div v-else class="users-table-scroll" data-admin-list tabindex="0" aria-label="用户列表">
-          <table class="users-table" role="table">
-            <caption class="sr-only">
-              现有用户的账号资料、角色和管理操作
-            </caption>
-            <colgroup>
-              <col class="user-column" />
-              <col class="email-column" />
-              <col class="role-column" />
-              <col class="date-column" />
-              <col class="actions-column" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th scope="col">用户</th>
-                <th scope="col">邮箱</th>
-                <th scope="col">角色</th>
-                <th scope="col">注册时间</th>
-                <th scope="col">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="user in users" :key="user.id" :data-admin-user="user.id">
-                <td class="user-cell">
-                  <div class="user-name">
-                    <span class="user-avatar" aria-hidden="true">{{ initial(user.username) }}</span>
-                    <div>
-                      <strong data-admin-user-name :title="user.username">{{
-                        user.username
-                      }}</strong
-                      ><span class="user-id"
-                        >ID {{ user.id
-                        }}<span v-if="user.id === currentUser?.id"> · 当前账号</span></span
-                      >
-                    </div>
-                  </div>
-                </td>
-                <td class="email-cell">
-                  <span :title="user.email">{{ user.email }}</span>
-                </td>
-                <td class="role-cell">
-                  <span class="role-tag" :class="user.role">{{
-                    user.role === 'admin' ? '管理员' : '普通用户'
-                  }}</span>
-                </td>
-                <td class="created-at">
-                  <time :datetime="user.createdAt">{{ formatCreatedAt(user.createdAt) }}</time>
-                </td>
-                <td class="actions-cell">
-                  <div class="row-actions">
-                    <el-tooltip
-                      content="编辑用户"
-                      placement="top"
-                      :show-after="250"
-                      :trigger-keys="[]"
-                    >
-                      <el-button
-                        data-admin-edit
-                        class="admin-icon-button app-icon-button"
-                        type="primary"
-                        :icon="Edit"
-                        aria-label="编辑用户"
-                        :disabled="busy"
-                        @click="openEdit(user)"
-                      />
-                    </el-tooltip>
-                    <el-tooltip
-                      content="重置密码"
-                      placement="top"
-                      :show-after="250"
-                      :trigger-keys="[]"
-                    >
-                      <el-button
-                        data-admin-reset-password
-                        class="admin-icon-button app-icon-button"
-                        :icon="Key"
-                        aria-label="重置密码"
-                        :disabled="busy"
-                        @click="openPassword(user)"
-                      />
-                    </el-tooltip>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <footer class="users-pagination" aria-label="用户列表分页">
+        <footer class="users-pagination app-table-pagination" aria-label="用户列表分页">
           <label for="admin-page-size"
             >每页
             <el-select
@@ -375,7 +404,7 @@ import {
   ElTooltip,
 } from 'element-plus';
 import PageBackButton from '@/components/navigation/PageBackButton.vue';
-import { ArrowLeft, ArrowRight, Edit, Key } from '@element-plus/icons-vue';
+import { ArrowLeft, ArrowRight, Edit, Key, Lock } from '@element-plus/icons-vue';
 import 'element-plus/es/components/button/style/css';
 import 'element-plus/es/components/dialog/style/css';
 import 'element-plus/es/components/form/style/css';
@@ -485,6 +514,17 @@ function homeLocation() {
 }
 function goBack() {
   void router.push(homeLocation());
+}
+function openPermissions(user?: ManagedUser) {
+  void router.push({
+    path: '/admin/permissions',
+    query: {
+      ...(user ? { user: String(user.id) } : {}),
+      ...(typeof route.query.fromCategory === 'string'
+        ? { fromCategory: route.query.fromCategory }
+        : {}),
+    },
+  });
 }
 async function denyAccess() {
   if (handlingForbidden || disposed) return;
@@ -725,118 +765,63 @@ onBeforeUnmount(() => {
 }
 .admin-badge {
   margin-left: auto;
-  padding: 6px 10px;
-  border-radius: 8px;
-  color: var(--el-color-primary);
+  padding: var(--app-space-1) var(--app-space-2);
+  border-radius: var(--app-radius-control);
+  color: var(--ui-accent-text);
   background: var(--el-color-primary-light-9);
-  font-size: 12px;
+  font-size: var(--app-font-caption-size);
   white-space: nowrap;
 }
 .account-notice {
-  flex-shrink: 0;
-  margin: 0 0 var(--app-space-4);
-  padding: 12px 16px;
+  margin: 0;
   color: var(--theme-muted);
-  background: var(--theme-surface);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 12px;
-  font-size: 12px;
-  line-height: 1.8;
+  font-size: var(--app-font-caption-size);
   overflow-wrap: anywhere;
 }
-.users-card {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 300px;
-  overflow: hidden;
-}
-.users-toolbar {
-  flex-shrink: 0;
-}
 .user-search {
-  display: flex;
-  flex: 1 1 280px;
-  min-width: 200px;
+  flex: 1 1 260px;
+  min-width: 0;
   max-width: 520px;
-  gap: 8px;
-}
-.user-search > .el-button,
-.refresh-button {
-  margin: 0;
 }
 .user-count {
   margin-left: auto;
   color: var(--theme-muted);
-  font-size: 13px;
-  white-space: nowrap;
-}
-.users-table-scroll {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
+  font-size: var(--app-font-caption-size);
 }
 .users-table {
-  width: 100%;
   min-width: 860px;
-  table-layout: fixed;
-  border-collapse: collapse;
-  text-align: left;
-  font-size: var(--app-font-body-size);
 }
 .user-column {
   width: 28%;
 }
 .role-column {
-  width: 96px;
+  width: 100px;
 }
 .date-column {
   width: 166px;
 }
 .actions-column {
-  width: 112px;
-}
-.users-table th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--el-fill-color-light);
-  color: var(--theme-muted);
-  font-size: 12px;
-  font-weight: 600;
-  padding: 14px 16px;
-  white-space: nowrap;
-}
-.users-table td {
-  padding: 16px;
-  vertical-align: middle;
-  border-bottom: 1px solid var(--el-border-color-lighter);
-}
-.users-table tr:last-child td {
-  border-bottom: 0;
-}
-.users-table tbody tr:hover {
-  background: var(--el-fill-color-lighter);
+  width: 152px;
 }
 .user-name {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--app-space-3);
   min-width: 0;
 }
 .user-name > div {
   flex: 1;
   min-width: 0;
 }
-.user-name strong {
+.user-name strong,
+.email-cell > span {
   display: block;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.user-name strong {
   font-weight: 600;
 }
 .user-avatar {
@@ -846,76 +831,47 @@ onBeforeUnmount(() => {
   justify-content: center;
   width: 36px;
   height: 36px;
-  border-radius: 11px;
+  border-radius: var(--app-radius-control);
   background: var(--el-color-primary-light-9);
-  color: var(--el-color-primary);
+  color: var(--ui-accent-text);
   font-weight: 600;
 }
 .user-id {
   display: block;
-  margin-top: 4px;
+  margin-top: var(--app-space-1);
   color: var(--theme-muted);
   font-size: var(--app-font-caption-size);
 }
-.email-cell > span {
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .role-tag {
   display: inline-block;
-  padding: 4px 9px;
-  border-radius: 6px;
+  padding: var(--app-space-1) var(--app-space-2);
+  border-radius: var(--app-radius-control);
   color: var(--theme-muted);
   background: var(--el-fill-color);
   font-size: var(--app-font-caption-size);
   white-space: nowrap;
 }
 .role-tag.admin {
-  color: var(--ui-accent-text, var(--el-color-primary));
+  color: var(--ui-accent-text);
   background: var(--el-color-primary-light-9);
 }
 .created-at {
   color: var(--theme-muted);
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--app-font-caption-size);
   font-variant-numeric: tabular-nums;
 }
-.row-actions {
+.users-pagination label,
+.page-controls {
   display: flex;
   align-items: center;
-  gap: 8px;
-}
-.users-pagination {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 14px;
-  padding: 14px 20px;
-  border-top: 1px solid var(--el-border-color-lighter);
-  color: var(--theme-muted);
-  font-size: 12px;
-}
-.users-pagination label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
+  gap: var(--app-space-2);
 }
 .admin-page-size {
   width: 96px;
 }
 .page-controls {
-  display: flex;
-  align-items: center;
-  gap: 12px;
   font-variant-numeric: tabular-nums;
-}
-.page-controls .el-button {
-  margin: 0;
 }
 .list-state,
 .access-message {
@@ -924,12 +880,10 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
-  padding: 32px 20px;
+  gap: var(--app-space-3);
+  padding: var(--app-space-6);
   text-align: center;
   color: var(--theme-muted);
-  font-size: 13px;
-  line-height: 1.8;
 }
 .list-state p,
 .access-message p {
@@ -939,21 +893,19 @@ onBeforeUnmount(() => {
 .access-message h2 {
   margin: 0;
   color: var(--theme-text);
-  font-size: 18px;
+  font-size: var(--app-font-body-size);
   font-weight: 600;
 }
-.form-hint {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--theme-muted);
-}
+.form-hint,
 .form-error {
   margin: 0;
-  color: var(--el-color-danger);
-  font-size: 12px;
+  font-size: var(--app-font-caption-size);
   line-height: 1.7;
+  color: var(--theme-muted);
   overflow-wrap: anywhere;
+}
+.form-error {
+  color: var(--el-color-danger);
 }
 .sr-only {
   position: absolute;
@@ -966,149 +918,22 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   border: 0;
 }
-input:focus-visible,
-select:focus-visible,
-.users-table-scroll:focus-visible {
-  outline: 2px solid var(--el-color-primary);
-  outline-offset: 2px;
-}
-@media (max-width: 900px) {
-  .admin-badge {
-    font-size: var(--app-font-caption-size);
-    padding: 5px 7px;
-  }
-  .account-notice {
-    padding: 9px 12px;
-    font-size: var(--app-font-caption-size);
-  }
-  .users-card {
-    flex: none;
-    min-height: 0;
+@media (max-width: 700px) {
+  .admin-header {
+    flex-wrap: wrap;
   }
   .user-search {
     flex-basis: 100%;
-    min-width: 0;
     max-width: none;
   }
   .user-count {
     margin-left: 0;
     margin-right: auto;
-    font-size: 12px;
-  }
-  .users-table-scroll {
-    flex: none;
-    overflow: visible;
-    padding: 12px;
-  }
-  .users-table {
-    display: block;
-    min-width: 0;
-  }
-  .users-table colgroup,
-  .users-table thead {
-    display: none;
-  }
-  .users-table tbody {
-    display: grid;
-    gap: 12px;
-  }
-  .users-table tbody tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 12px;
-    padding: 16px;
-    border: 1px solid var(--el-border-color-light);
-    border-radius: 12px;
-    background: var(--el-bg-color);
-  }
-  .users-table tbody tr:hover {
-    background: var(--el-bg-color);
-  }
-  .users-table td {
-    min-width: 0;
-    padding: 0;
-    border: 0;
-  }
-  .user-cell {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  .user-name {
-    align-items: flex-start;
-  }
-  .user-name strong {
-    display: -webkit-box;
-    overflow-wrap: anywhere;
-    white-space: normal;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    line-height: 1.5;
-  }
-  .user-avatar {
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
-  }
-  .role-cell {
-    grid-column: 2;
-    grid-row: 1;
-    align-self: start;
-  }
-  .email-cell {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    display: grid;
-    grid-template-columns: 30px minmax(0, 1fr);
-    gap: 8px;
-    font-size: 12px;
-    line-height: 1.6;
-  }
-  .email-cell::before {
-    content: '邮箱';
-    color: var(--theme-muted);
-  }
-  .email-cell > span {
-    display: -webkit-box;
-    overflow-wrap: anywhere;
-    white-space: normal;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-  }
-  .created-at {
-    grid-column: 1 / -1;
-    grid-row: 3;
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-  }
-  .created-at::before {
-    content: '注册时间';
-  }
-  .actions-cell {
-    grid-column: 1 / -1;
-    grid-row: 4;
-  }
-  .row-actions {
-    padding-top: 12px;
-    border-top: 1px solid var(--el-border-color-lighter);
-  }
-  .users-pagination {
-    padding: 12px;
-    gap: 10px;
   }
 }
 @media (max-width: 380px) {
   .admin-badge {
     display: none;
-  }
-  .users-pagination {
-    justify-content: center;
-  }
-  .page-controls {
-    width: 100%;
-    justify-content: space-between;
-    gap: 8px;
   }
 }
 </style>

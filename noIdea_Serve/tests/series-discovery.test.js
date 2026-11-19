@@ -134,3 +134,38 @@ test('首个CMS源返回20条无关候选不应截掉第二个源的有效分集
   assert.equal(result.sources.length, 1);
   assert.equal(result.candidates[0].status, 'saved');
 });
+
+test('Bangumi按公开条目ID补充别名和平台，剧场版与TV区分；失败保留已有资料', async () => {
+  const providers = createProviders({ request: async url => {
+    assert.equal(url, 'https://api.bgm.tv/v0/subjects/55770');
+    return { id: 55770, type: 2, platform: '剧场版', name: 'Original Movie', name_cn: '动画电影', date: '2020-01-01', infobox: [{ key: '别名', value: [{ v: 'Verified Alias' }] }] };
+  } });
+  const seed = await providers.enrich({ source: 'bangumi', sourceId: '55770', title: '动画电影', year: 2020 });
+  assert.equal(seed.kind, 'movie'); assert.ok(seed.aliases.includes('Verified Alias'));
+  const offline = createProviders({ request: async () => { throw new Error('offline'); } });
+  assert.equal((await offline.enrich({ source: 'bangumi', sourceId: '55770', title: '既有名称', year: 2013 })).title, '既有名称');
+  const mismatched = await providers.enrich({ source: 'bangumi', sourceId: '55770', title: '其他作品', year: 2020 });
+  assert.deepEqual(mismatched.aliases, []); assert.equal(mismatched.kind, 'tv');
+  const wrongYear = await providers.enrich({ source: 'bangumi', sourceId: '55770', title: '动画电影', year: 2013 });
+  assert.equal(wrongYear.year, 2013); assert.deepEqual(wrongYear.aliases, []);
+});
+
+test('读取个人片源和负缓存时按当前时间重新计算视频可用性，不复用旧available标记', async () => {
+  let now = new Date('2026-11-17T00:00:00Z');
+  const service = createDiscoveryService({ clock: () => now, store: memoryStore(), providers: fixtures({
+    resolve: async value => ({ id: `found_${value.id}`, label: '有时效的视频', episodes: [{ id: 'e1', title: '第1集', season: 1, number: 1, type: 'hls', url: 'https://vod.guoluche.com/test/index.m3u8', expiresAt: '2026-11-17T00:00:20Z' }] }),
+  }) });
+  assert.equal((await service.discover(1, { item })).sources[0].episodes[0].available, true);
+  now = new Date('2026-11-17T00:00:22Z');
+  assert.equal((await service.saved(1, item.id)).sources[0].episodes[0].available, false);
+  assert.equal((await service.discover(1, { item })).sources[0].episodes[0].available, false);
+});
+
+test('修复后的查询策略不沿用旧版本的空结果，当前版本60秒内继续复用缓存', async () => {
+  const store = memoryStore(); let calls = 0;
+  await store.update(1, item, () => ({ sources: [], candidates: [], checks: [], checkedAt: new Date().toISOString() }));
+  const service = createDiscoveryService({ store, providers: fixtures({ apple: async () => { calls++; return [candidate]; } }) });
+  assert.equal((await service.discover(1, { item })).sources.length, 1);
+  const cached = await service.discover(1, { item });
+  assert.equal(calls, 1); assert.ok(!Object.hasOwn(cached, 'lookupVersion'));
+});

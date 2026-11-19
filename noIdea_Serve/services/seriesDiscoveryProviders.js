@@ -53,6 +53,21 @@ function createProviders({ request = fetchJson, env = process.env, catalogSearch
   const country = /^[A-Z]{2}$/.test(env.SERIES_DISCOVERY_APPLE_COUNTRY || '') ? env.SERIES_DISCOVERY_APPLE_COUNTRY : 'US';
   async function enrich(item, signal, refresh) {
     const seed = { ...item, aliases: [], kind: item.source === 'tvmaze' || item.source === 'bangumi' ? 'tv' : null };
+    if (item.source === 'bangumi' && /^\d{1,12}$/.test(item.sourceId)) {
+      try {
+        const detail = await json(`https://api.bgm.tv/v0/subjects/${item.sourceId}`, signal, refresh, 3000);
+        if (String(detail.id) !== item.sourceId || ![2, 6].includes(detail.type)) return seed;
+        const aliases = (Array.isArray(detail.infobox) ? detail.infobox : []).filter(field => /别名|中文名/.test(field.key || '')).flatMap(field => typeof field.value === 'string' ? [field.value] : Array.isArray(field.value) ? field.value.map(value => value?.v) : []);
+        const verifiedNames = [detail.name_cn, detail.name, ...aliases].filter(value => typeof value === 'string').map(clean).filter(Boolean);
+        if (![seed.title, seed.originalTitle].map(nameKey).filter(Boolean).some(name => verifiedNames.map(nameKey).includes(name))) return seed;
+        const year = /^\d{4}-/.test(detail.date || '') ? +detail.date.slice(0, 4) : null;
+        if (seed.year && year && seed.year !== year) return seed;
+        return { ...seed, originalTitle: clean(detail.name) || seed.originalTitle,
+          aliases: [...new Set(verifiedNames)].slice(0, 10),
+          year: year || seed.year,
+          kind: /剧场版|电影/.test(detail.platform || '') ? 'movie' : seed.kind };
+      } catch (error) { if (signal?.aborted) throw error; return seed; }
+    }
     if (item.source !== 'douban') {
       if (/\p{Script=Han}/u.test(item.title) || !item.year) return seed;
       // Foreign-language catalogue titles may need a Chinese name to match a
@@ -76,8 +91,8 @@ function createProviders({ request = fetchJson, env = process.env, catalogSearch
     if (!/^\d{1,12}$/.test(item.sourceId)) return seed;
     // Public mobile metadata endpoint; do not follow login/challenge redirects.
     let detail;
-    try { detail = await json(`https://m.douban.com/rexxar/api/v2/tv/${item.sourceId}`, signal, refresh); }
-    catch (error) { if (signal?.aborted) throw error; detail = await json(`https://m.douban.com/rexxar/api/v2/movie/${item.sourceId}`, signal, refresh); }
+    try { detail = await json(`https://m.douban.com/rexxar/api/v2/tv/${item.sourceId}`, signal, refresh, 3000); }
+    catch (error) { if (signal?.aborted) throw error; detail = await json(`https://m.douban.com/rexxar/api/v2/movie/${item.sourceId}`, signal, refresh, 3000); }
     if (String(detail.id) !== item.sourceId || !clean(detail.title) || typeof detail.is_tv !== 'boolean') throw new Error('豆瓣作品信息无法核实');
     return { ...seed, title: clean(detail.title), originalTitle: clean(detail.original_title), aliases: Array.isArray(detail.aka) ? detail.aka.filter(value => typeof value === 'string').slice(0, 10).map(clean) : [], year: /^\d{4}$/.test(String(detail.year)) ? +detail.year : null, kind: detail.is_tv ? 'tv' : 'movie' };
   }

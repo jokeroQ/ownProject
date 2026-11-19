@@ -5,19 +5,26 @@
         <PageBackButton @click="goBack" />
         <div class="series-heading app-page__heading">
           <h1 class="app-page__title">最新剧集检索</h1>
-          <p class="app-page__description">找一部好剧，留一点时间给喜欢的故事。</p>
+          <FeatureAccessHint />
+          <p class="app-page__description">
+            {{
+              view === 'books'
+                ? '发现好书，记录自己的阅读旅程。'
+                : '找一部好剧，留一点时间给喜欢的故事。'
+            }}
+          </p>
         </div>
         <el-tooltip content="重新加载" :trigger-keys="[]" :show-after="250"
           ><el-button
             class="app-icon-button series-icon"
             :icon="Refresh"
-            aria-label="重新加载剧集"
-            :disabled="displayLoading"
+            :aria-label="view === 'books' ? '重新加载图书' : '重新加载剧集'"
+            :disabled="view === 'books' ? books?.loading : displayLoading"
             @click="reloadCurrent"
         /></el-tooltip>
       </header>
 
-      <nav class="page-tabs app-tabs" aria-label="发现与个人片单">
+      <nav class="page-tabs app-tabs" aria-label="发现、片单与图书">
         <button
           type="button"
           :class="{ active: view === 'discover' }"
@@ -34,393 +41,408 @@
         >
           我的片单 <span>{{ library.counts.value.all }}</span>
         </button>
+        <button
+          type="button"
+          :class="{ active: view === 'books' }"
+          :aria-pressed="view === 'books'"
+          @click="chooseView('books')"
+        >
+          图书检索
+        </button>
       </nav>
-      <div v-if="library.statusError.value" class="series-error library-warning" role="alert">
-        <el-icon><Warning /></el-icon>
-        <p>{{ library.statusError.value }}</p>
-        <el-button text :loading="library.statusLoading.value" @click="library.refreshStatus"
-          >重试片单</el-button
+      <BookExplorer v-if="view === 'books'" ref="books" />
+      <template v-else>
+        <div v-if="library.statusError.value" class="series-error library-warning" role="alert">
+          <el-icon><Warning /></el-icon>
+          <p>{{ library.statusError.value }}</p>
+          <el-button text :loading="library.statusLoading.value" @click="library.refreshStatus"
+            >重试片单</el-button
+          >
+        </div>
+        <section
+          v-if="view === 'library'"
+          class="library-controls app-toolbar app-panel"
+          aria-label="个人片单筛选"
         >
-      </div>
-      <section
-        v-if="view === 'library'"
-        class="library-controls app-toolbar app-panel"
-        aria-label="个人片单筛选"
-      >
-        <nav class="library-tabs app-tabs" aria-label="片单分类">
-          <button
-            v-for="list in libraryLists"
-            :key="list.value"
-            type="button"
-            :class="{ active: libraryList === list.value }"
-            :aria-pressed="libraryList === list.value"
-            @click="chooseList(list.value)"
-          >
-            {{ list.label }} <span>{{ library.counts.value[list.value] }}</span>
-          </button>
-        </nav>
-        <div class="library-region">
-          <label>地区</label
-          ><SeriesRegionSelect
-            v-model="libraryRegion"
-            label="片单地区"
-            @change="chooseLibraryRegion"
-          />
-        </div>
-        <form class="library-search app-search" @submit.prevent="searchLibrary">
-          <el-input
-            v-model="libraryKeyword"
-            :prefix-icon="Search"
-            placeholder="在我的片单中搜索"
-            aria-label="片单关键词"
-            clearable
-            maxlength="80"
-            @clear="searchLibrary"
-          />
-          <el-button
-            class="app-icon-button series-icon"
-            :icon="Search"
-            native-type="submit"
-            aria-label="搜索片单"
-            :disabled="libraryLoading"
-          />
-        </form>
-      </section>
-      <section
-        v-if="view === 'discover'"
-        class="discovery-controls app-panel"
-        aria-label="剧集检索筛选"
-      >
-        <form class="series-search app-search" @submit.prevent="apply">
-          <el-input
-            v-model="filters.keyword"
-            :prefix-icon="Search"
-            placeholder="搜索剧名，海外作品也可输入原文名称"
-            aria-label="剧集关键词"
-            clearable
-            maxlength="80"
-            @clear="apply"
-          />
-          <el-button type="primary" :icon="Search" native-type="submit" :loading="loading"
-            >检索</el-button
-          >
-        </form>
-        <nav class="kind-tabs app-tabs" aria-label="内容分类">
-          <button
-            v-for="kind in kinds"
-            :key="kind.value"
-            type="button"
-            :class="{ active: filters.kind === kind.value }"
-            :aria-pressed="filters.kind === kind.value"
-            @click="chooseKind(kind.value)"
-          >
-            {{ kind.label }}
-          </button>
-        </nav>
-        <div class="filter-grid">
-          <div class="filter-field">
-            <label>来源</label
-            ><el-select v-model="filters.source" aria-label="数据来源" @change="chooseSource"
-              ><el-option
-                v-for="option in sources"
-                :key="option.value"
-                :value="option.value"
-                :label="option.label"
-            /></el-select>
-          </div>
-          <div class="filter-field">
-            <label>题材</label
-            ><el-select
-              v-model="filters.genre"
-              aria-label="剧集题材"
-              placeholder="不限题材"
-              @change="apply"
-              ><el-option value="" label="不限题材" /><el-option
-                v-for="genre in genres"
-                :key="genre"
-                :value="genre"
-                :label="genre"
-            /></el-select>
-          </div>
-          <div class="filter-field">
-            <label>地区</label
-            ><SeriesRegionSelect v-model="filters.region" label="制作地区" @change="apply" />
-          </div>
-          <div class="filter-field">
-            <label>年份</label
-            ><el-select v-model="filters.year" aria-label="首播年份" @change="apply"
-              ><el-option value="recent" label="近两年" /><el-option
-                value="all"
-                label="不限年份" /><el-option
-                v-for="year in years"
-                :key="year"
-                :value="String(year)"
-                :label="String(year)"
-            /></el-select>
-          </div>
-          <div class="filter-field">
-            <label>评分</label
-            ><el-select v-model="filters.minScore" aria-label="最低评分" @change="apply"
-              ><el-option value="0" label="全部评分" /><el-option
-                v-for="value in [6, 7, 8, 9]"
-                :key="value"
-                :value="String(value)"
-                :label="`${value} 分及以上`"
-            /></el-select>
-          </div>
-          <el-button class="reset-filters" text @click="reset">重置筛选</el-button>
-        </div>
-      </section>
-
-      <SeriesCatalogInfo v-if="view === 'discover'" />
-      <section
-        v-if="
-          view === 'discover' &&
-          (filters.kind === 'ai' || filters.kind === 'short' || filters.source === 'bilibili')
-        "
-        class="platform-search"
-        aria-label="拓展平台搜索"
-      >
-        <div>
-          <strong>{{ filters.kind === 'ai' ? '发现更多 AI 故事' : '拓展平台检索' }}</strong>
-          <p>未被评分库收录的内容可前往平台搜索；平台入口不会计入下方检索结果。</p>
-        </div>
-        <div class="platform-links">
-          <a :href="bilibiliSearch" target="_blank" rel="noopener noreferrer"
-            >B站检索 <el-icon><TopRight /></el-icon></a
-          ><a :href="douyinSearch" target="_blank" rel="noopener noreferrer"
-            >抖音 / 红果相关 <el-icon><TopRight /></el-icon
-          ></a>
-        </div>
-      </section>
-
-      <div v-if="view === 'discover'" class="results-toolbar">
-        <div class="result-count" role="status">
-          {{ loading ? '正在检索…' : `本页 ${result?.items.length || 0} 部作品`
-          }}<span v-if="updatedText && !loading">更新于 {{ updatedText }}</span>
-        </div>
-        <div class="sort-options app-tabs" aria-label="结果排序">
-          <button
-            v-for="sort in sorts"
-            :key="sort.value"
-            type="button"
-            :aria-pressed="filters.sort === sort.value"
-            :class="{ active: filters.sort === sort.value }"
-            @click="chooseSort(sort.value)"
-          >
-            {{ sort.label }}
-          </button>
-        </div>
-      </div>
-
-      <div v-if="view === 'library'" class="library-summary" role="status">
-        {{ libraryLoading ? '正在读取片单…' : `共 ${libraryResult?.total || 0} 部作品`
-        }}<span>仅自己可见 · 按最近更新排列</span>
-      </div>
-      <div v-if="view === 'library' && libraryError" class="series-error" role="alert">
-        <el-icon><Warning /></el-icon>
-        <p>{{ libraryError }}</p>
-        <el-button text @click="loadLibrary">重试</el-button>
-      </div>
-      <div
-        v-if="view === 'discover' && (error || result?.unavailable)"
-        class="series-error"
-        role="alert"
-      >
-        <el-icon><Warning /></el-icon>
-        <p>{{ error || '当前来源暂时不可用或不支持这组筛选，请切换来源、放宽筛选或稍后重试。' }}</p>
-        <el-button text @click="load">重试</el-button>
-      </div>
-      <p
-        v-else-if="
-          view === 'discover' && result?.sources.some((source) => source.state === 'unavailable')
-        "
-        class="partial-notice"
-      >
-        部分来源暂时不可用，已保留其余来源的结果。可展开下方来源说明查看。
-      </p>
-
-      <main class="series-results" :aria-busy="displayLoading" aria-label="剧集结果">
-        <div v-if="displayLoading && !displayItems.length" class="series-grid" aria-hidden="true">
-          <div v-for="number in 12" :key="number" class="series-skeleton">
-            <div></div>
-            <span></span>
-          </div>
-        </div>
-        <div
-          v-else-if="displayItems.length"
-          class="series-grid"
-          :class="{ 'is-updating': displayLoading }"
-        >
-          <article
-            v-for="item in displayItems"
-            :key="item.id"
-            class="series-card"
-            :data-series-id="item.id"
-          >
+          <nav class="library-tabs app-tabs" aria-label="片单分类">
             <button
-              class="series-card-trigger"
+              v-for="list in libraryLists"
+              :key="list.value"
               type="button"
-              :aria-label="`查看${item.title}详情`"
-              :disabled="displayLoading"
-              @click="openDetail(item)"
+              :class="{ active: libraryList === list.value }"
+              :aria-pressed="libraryList === list.value"
+              @click="chooseList(list.value)"
             >
-              <span class="poster-frame"
-                ><SeriesPoster :src="item.poster" :title="item.title" /><span
-                  class="source-badge"
-                  >{{ item.sourceLabel }}</span
-                ><span class="score-badge" :class="{ unrated: item.score === null }"
-                  ><el-icon v-if="item.score !== null"><StarFilled /></el-icon
-                  >{{ ratingText(item) }}</span
-                ></span
-              >
-              <span class="series-card-body"
-                ><strong class="series-title">{{ item.title }}</strong
-                ><span class="series-meta">{{
-                  [item.year, ...item.genres.slice(0, 2)].filter(Boolean).join(' · ') ||
-                  (item.cast.length ? item.cast.slice(0, 3).join(' / ') : item.sourceLabel + '收录')
-                }}</span
-                ><span class="series-extra">{{
-                  item.episodes ||
-                  (item.heat
-                    ? `${formatNumber(item.heat)} ${item.heatLabel}`
-                    : item.ratingCount
-                      ? `${formatNumber(item.ratingCount)} 人评分`
-                      : '查看作品信息')
-                }}</span></span
-              >
+              {{ list.label }} <span>{{ library.counts.value[list.value] }}</span>
             </button>
-            <SeriesLibraryActions
-              class="card-library-actions"
-              :favorite="library.state(item.id).favorite"
-              :watch-status="library.state(item.id).watchStatus"
-              :disabled="library.disabled(item.id) || displayLoading"
-              @change="library.change(item, $event)"
-              @remove="library.remove(item)"
+          </nav>
+          <div class="library-region">
+            <label>地区</label
+            ><SeriesRegionSelect
+              v-model="libraryRegion"
+              label="片单地区"
+              @change="chooseLibraryRegion"
             />
-          </article>
-        </div>
-        <div
-          v-else-if="view === 'library' && !libraryLoading && !libraryError"
-          class="series-empty app-empty"
+          </div>
+          <form class="library-search app-search" @submit.prevent="searchLibrary">
+            <el-input
+              v-model="libraryKeyword"
+              :prefix-icon="Search"
+              placeholder="在我的片单中搜索"
+              aria-label="片单关键词"
+              clearable
+              maxlength="80"
+              @clear="searchLibrary"
+            />
+            <el-button
+              class="app-icon-button series-icon"
+              :icon="Search"
+              native-type="submit"
+              aria-label="搜索片单"
+              :disabled="libraryLoading"
+            />
+          </form>
+        </section>
+        <section
+          v-if="view === 'discover'"
+          class="discovery-controls app-panel"
+          aria-label="剧集检索筛选"
         >
-          <el-icon><Collection /></el-icon>
-          <h2>
-            {{ libraryKeyword || libraryRegion ? '片单中没有匹配的作品' : '这个片单还没有作品' }}
-          </h2>
-          <p>点击作品下方的星标收藏，或用时钟图标设置“想看”和“正在观看”。</p>
-          <el-button @click="chooseView('discover')">去发现剧集</el-button>
-        </div>
-        <div
-          v-else-if="view === 'discover' && !loading && !error && !result?.unavailable"
-          class="series-empty app-empty"
-        >
-          <el-icon><Film /></el-icon>
-          <h2>暂时没有匹配的作品</h2>
-          <p>
-            {{
-              [
-                'catalog',
-                'tencent',
-                'youku',
-                'mango',
-                'iqiyi',
-                'netflix',
-                'hongguo',
-                'hanjutv',
-              ].includes(filters.source)
-                ? result?.sources.find((source) => source.source === 'catalog')?.message ||
-                  '当前片库暂无匹配作品，可查看片库收录情况。'
-                : filters.kind === 'ai'
-                  ? 'AI剧在评分库的收录较少，可以试试上方平台搜索。'
-                  : '试试不限年份、降低评分要求，或更换关键词与来源。'
-            }}
-          </p>
-          <el-button @click="reset">重置筛选</el-button>
-        </div>
-      </main>
+          <form class="series-search app-search" @submit.prevent="apply">
+            <el-input
+              v-model="filters.keyword"
+              :prefix-icon="Search"
+              placeholder="搜索剧名，海外作品也可输入原文名称"
+              aria-label="剧集关键词"
+              clearable
+              maxlength="80"
+              @clear="apply"
+            />
+            <el-button type="primary" :icon="Search" native-type="submit" :loading="loading"
+              >检索</el-button
+            >
+          </form>
+          <nav class="kind-tabs app-tabs" aria-label="内容分类">
+            <button
+              v-for="kind in kinds"
+              :key="kind.value"
+              type="button"
+              :class="{ active: filters.kind === kind.value }"
+              :aria-pressed="filters.kind === kind.value"
+              @click="chooseKind(kind.value)"
+            >
+              {{ kind.label }}
+            </button>
+          </nav>
+          <div class="filter-grid">
+            <div class="filter-field">
+              <label>来源</label
+              ><el-select v-model="filters.source" aria-label="数据来源" @change="chooseSource"
+                ><el-option
+                  v-for="option in sources"
+                  :key="option.value"
+                  :value="option.value"
+                  :label="option.label"
+              /></el-select>
+            </div>
+            <div class="filter-field">
+              <label>题材</label
+              ><el-select
+                v-model="filters.genre"
+                aria-label="剧集题材"
+                placeholder="不限题材"
+                @change="apply"
+                ><el-option value="" label="不限题材" /><el-option
+                  v-for="genre in genres"
+                  :key="genre"
+                  :value="genre"
+                  :label="genre"
+              /></el-select>
+            </div>
+            <div class="filter-field">
+              <label>地区</label
+              ><SeriesRegionSelect v-model="filters.region" label="制作地区" @change="apply" />
+            </div>
+            <div class="filter-field">
+              <label>年份</label
+              ><el-select v-model="filters.year" aria-label="首播年份" @change="apply"
+                ><el-option value="recent" label="近两年" /><el-option
+                  value="all"
+                  label="不限年份" /><el-option
+                  v-for="year in years"
+                  :key="year"
+                  :value="String(year)"
+                  :label="String(year)"
+              /></el-select>
+            </div>
+            <div class="filter-field">
+              <label>评分</label
+              ><el-select v-model="filters.minScore" aria-label="最低评分" @change="apply"
+                ><el-option value="0" label="全部评分" /><el-option
+                  v-for="value in [6, 7, 8, 9]"
+                  :key="value"
+                  :value="String(value)"
+                  :label="`${value} 分及以上`"
+              /></el-select>
+            </div>
+            <el-button class="reset-filters" text @click="reset">重置筛选</el-button>
+          </div>
+        </section>
 
-      <footer
-        v-if="view === 'library' && libraryResult && libraryResult.total > 0"
-        class="results-footer library-footer"
-      >
-        <span
-          >第 {{ libraryPage }} /
-          {{ Math.max(1, Math.ceil(libraryResult.total / libraryResult.pageSize)) }} 页</span
+        <SeriesCatalogInfo v-if="view === 'discover'" />
+        <section
+          v-if="
+            view === 'discover' &&
+            (filters.kind === 'ai' || filters.kind === 'short' || filters.source === 'bilibili')
+          "
+          class="platform-search"
+          aria-label="拓展平台搜索"
         >
-        <div class="series-pagination" aria-label="片单翻页">
-          <el-tooltip content="上一页" :trigger-keys="[]"
-            ><el-button
-              class="app-icon-button series-icon"
-              :icon="ArrowLeft"
-              aria-label="片单上一页"
-              :disabled="libraryLoading || libraryPage <= 1"
-              @click="turnLibraryPage(-1)"
-          /></el-tooltip>
-          <el-tooltip content="下一页" :trigger-keys="[]"
-            ><el-button
-              class="app-icon-button series-icon"
-              :icon="ArrowRight"
-              aria-label="片单下一页"
-              :disabled="libraryLoading || !libraryResult.hasMore"
-              @click="turnLibraryPage(1)"
-          /></el-tooltip>
+          <div>
+            <strong>{{ filters.kind === 'ai' ? '发现更多 AI 故事' : '拓展平台检索' }}</strong>
+            <p>未被评分库收录的内容可前往平台搜索；平台入口不会计入下方检索结果。</p>
+          </div>
+          <div class="platform-links">
+            <a :href="bilibiliSearch" target="_blank" rel="noopener noreferrer"
+              >B站检索 <el-icon><TopRight /></el-icon></a
+            ><a :href="douyinSearch" target="_blank" rel="noopener noreferrer"
+              >抖音 / 红果相关 <el-icon><TopRight /></el-icon
+            ></a>
+          </div>
+        </section>
+
+        <div v-if="view === 'discover'" class="results-toolbar">
+          <div class="result-count" role="status">
+            {{ loading ? '正在检索…' : `本页 ${result?.items.length || 0} 部作品`
+            }}<span v-if="updatedText && !loading">更新于 {{ updatedText }}</span>
+          </div>
+          <div class="sort-options app-tabs" aria-label="结果排序">
+            <button
+              v-for="sort in sorts"
+              :key="sort.value"
+              type="button"
+              :aria-pressed="filters.sort === sort.value"
+              :class="{ active: filters.sort === sort.value }"
+              @click="chooseSort(sort.value)"
+            >
+              {{ sort.label }}
+            </button>
+          </div>
         </div>
-      </footer>
-      <footer v-if="view === 'discover' && result" class="results-footer">
-        <div class="source-states">
-          <el-tooltip
-            v-for="source in result.sources"
-            :key="source.source"
-            :content="source.message || `${source.label}返回 ${source.count} 部作品`"
-            :trigger-keys="[]"
-            ><span :class="['source-state', source.state]"
-              ><i></i>{{ source.label }}</span
-            ></el-tooltip
+
+        <div v-if="view === 'library'" class="library-summary" role="status">
+          {{ libraryLoading ? '正在读取片单…' : `共 ${libraryResult?.total || 0} 部作品`
+          }}<span>仅自己可见 · 按最近更新排列</span>
+        </div>
+        <div v-if="view === 'library' && libraryError" class="series-error" role="alert">
+          <el-icon><Warning /></el-icon>
+          <p>{{ libraryError }}</p>
+          <el-button text @click="loadLibrary">重试</el-button>
+        </div>
+        <div
+          v-if="view === 'discover' && (error || result?.unavailable)"
+          class="series-error"
+          role="alert"
+        >
+          <el-icon><Warning /></el-icon>
+          <p>
+            {{ error || '当前来源暂时不可用或不支持这组筛选，请切换来源、放宽筛选或稍后重试。' }}
+          </p>
+          <el-button text @click="load">重试</el-button>
+        </div>
+        <p
+          v-else-if="
+            view === 'discover' && result?.sources.some((source) => source.state === 'unavailable')
+          "
+          class="partial-notice"
+        >
+          部分来源暂时不可用，已保留其余来源的结果。可展开下方来源说明查看。
+        </p>
+
+        <main class="series-results" :aria-busy="displayLoading" aria-label="剧集结果">
+          <div v-if="displayLoading && !displayItems.length" class="series-grid" aria-hidden="true">
+            <div v-for="number in 12" :key="number" class="series-skeleton">
+              <div></div>
+              <span></span>
+            </div>
+          </div>
+          <div
+            v-else-if="displayItems.length"
+            class="series-grid"
+            :class="{ 'is-updating': displayLoading }"
           >
-        </div>
-        <div class="series-pagination" aria-label="剧集翻页">
-          <el-tooltip content="上一页" :trigger-keys="[]"
-            ><span
+            <article
+              v-for="item in displayItems"
+              :key="item.id"
+              class="series-card"
+              :data-series-id="item.id"
+            >
+              <button
+                class="series-card-trigger"
+                type="button"
+                :aria-label="`查看${item.title}详情`"
+                :disabled="displayLoading"
+                @click="openDetail(item)"
+              >
+                <span class="poster-frame"
+                  ><SeriesPoster :src="item.poster" :title="item.title" /><span
+                    class="source-badge"
+                    >{{ item.sourceLabel }}</span
+                  ><span class="score-badge" :class="{ unrated: item.score === null }"
+                    ><el-icon v-if="item.score !== null"><StarFilled /></el-icon
+                    >{{ ratingText(item) }}</span
+                  ></span
+                >
+                <span class="series-card-body"
+                  ><strong class="series-title">{{ item.title }}</strong
+                  ><span class="series-meta">{{
+                    [item.year, ...item.genres.slice(0, 2)].filter(Boolean).join(' · ') ||
+                    (item.cast.length
+                      ? item.cast.slice(0, 3).join(' / ')
+                      : item.sourceLabel + '收录')
+                  }}</span
+                  ><span class="series-extra">{{
+                    item.episodes ||
+                    (item.heat
+                      ? `${formatNumber(item.heat)} ${item.heatLabel}`
+                      : item.ratingCount
+                        ? `${formatNumber(item.ratingCount)} 人评分`
+                        : '查看作品信息')
+                  }}</span></span
+                >
+              </button>
+              <SeriesLibraryActions
+                class="card-library-actions"
+                :favorite="library.state(item.id).favorite"
+                :watch-status="library.state(item.id).watchStatus"
+                :disabled="library.disabled(item.id) || displayLoading"
+                @change="library.change(item, $event)"
+                @remove="library.remove(item)"
+              />
+            </article>
+          </div>
+          <div
+            v-else-if="view === 'library' && !libraryLoading && !libraryError"
+            class="series-empty app-empty"
+          >
+            <el-icon><Collection /></el-icon>
+            <h2>
+              {{ libraryKeyword || libraryRegion ? '片单中没有匹配的作品' : '这个片单还没有作品' }}
+            </h2>
+            <p>点击星标收藏，或设置“想看”“正在观看”“已看完”。</p>
+            <el-button @click="chooseView('discover')">去发现剧集</el-button>
+          </div>
+          <div
+            v-else-if="view === 'discover' && !loading && !error && !result?.unavailable"
+            class="series-empty app-empty"
+          >
+            <el-icon><Film /></el-icon>
+            <h2>暂时没有匹配的作品</h2>
+            <p>
+              {{
+                [
+                  'catalog',
+                  'tencent',
+                  'youku',
+                  'mango',
+                  'iqiyi',
+                  'netflix',
+                  'hongguo',
+                  'hanjutv',
+                ].includes(filters.source)
+                  ? result?.sources.find((source) => source.source === 'catalog')?.message ||
+                    '当前片库暂无匹配作品，可查看片库收录情况。'
+                  : filters.kind === 'ai'
+                    ? 'AI剧在评分库的收录较少，可以试试上方平台搜索。'
+                    : '试试不限年份、降低评分要求，或更换关键词与来源。'
+              }}
+            </p>
+            <el-button @click="reset">重置筛选</el-button>
+          </div>
+        </main>
+
+        <footer
+          v-if="view === 'library' && libraryResult && libraryResult.total > 0"
+          class="results-footer library-footer"
+        >
+          <span
+            >第 {{ libraryPage }} /
+            {{ Math.max(1, Math.ceil(libraryResult.total / libraryResult.pageSize)) }} 页</span
+          >
+          <div class="series-pagination" aria-label="片单翻页">
+            <el-tooltip content="上一页" :trigger-keys="[]"
               ><el-button
                 class="app-icon-button series-icon"
                 :icon="ArrowLeft"
-                aria-label="上一页"
-                :disabled="loading || filters.page <= 1"
-                @click="turnPage(-1)" /></span></el-tooltip
-          ><span>第 {{ result.page }} 页</span
-          ><el-tooltip content="下一页" :trigger-keys="[]"
-            ><span
+                aria-label="片单上一页"
+                :disabled="libraryLoading || libraryPage <= 1"
+                @click="turnLibraryPage(-1)"
+            /></el-tooltip>
+            <el-tooltip content="下一页" :trigger-keys="[]"
               ><el-button
                 class="app-icon-button series-icon"
                 :icon="ArrowRight"
-                aria-label="下一页"
-                :disabled="loading || !result.hasMore"
-                @click="turnPage(1)" /></span
-          ></el-tooltip>
-        </div>
-      </footer>
-      <details v-if="view === 'discover' && result" class="source-details">
-        <summary>来源与评分说明</summary>
-        <p>{{ result.notice }}</p>
-        <p>
-          豆瓣新近列表按来源排序；Bangumi 最新列表来自放送日历；TVmaze
-          无关键词时展示当日网络播出作品。关键词结果的覆盖范围因来源而异。默认不限年份，可用年份筛选缩小范围；自建片库按实际采集或导入的数据检索。
-        </p>
-        <p v-for="source in result.sources" :key="source.source">
-          <strong>{{ source.label }}</strong> · {{ source.message || '数据已返回'
-          }}<span v-if="source.state === 'stale'">（当前为缓存数据）</span>
-        </p>
-        <p>
-          来源：<a href="https://movie.douban.com/tv/" target="_blank" rel="noopener noreferrer"
-            >豆瓣</a
-          >
-          · <a href="https://bgm.tv/" target="_blank" rel="noopener noreferrer">Bangumi</a> ·
-          <a href="https://www.tvmaze.com/api" target="_blank" rel="noopener noreferrer"
-            >TVmaze（CC BY-SA）</a
-          >。未评分显示“暂无评分”，读取失败显示“评分待获取”。
-        </p>
-      </details>
+                aria-label="片单下一页"
+                :disabled="libraryLoading || !libraryResult.hasMore"
+                @click="turnLibraryPage(1)"
+            /></el-tooltip>
+          </div>
+        </footer>
+        <footer v-if="view === 'discover' && result" class="results-footer">
+          <div class="source-states">
+            <el-tooltip
+              v-for="source in result.sources"
+              :key="source.source"
+              :content="source.message || `${source.label}返回 ${source.count} 部作品`"
+              :trigger-keys="[]"
+              ><span :class="['source-state', source.state]"
+                ><i></i>{{ source.label }}</span
+              ></el-tooltip
+            >
+          </div>
+          <div class="series-pagination" aria-label="剧集翻页">
+            <el-tooltip content="上一页" :trigger-keys="[]"
+              ><span
+                ><el-button
+                  class="app-icon-button series-icon"
+                  :icon="ArrowLeft"
+                  aria-label="上一页"
+                  :disabled="loading || filters.page <= 1"
+                  @click="turnPage(-1)" /></span></el-tooltip
+            ><span>第 {{ result.page }} 页</span
+            ><el-tooltip content="下一页" :trigger-keys="[]"
+              ><span
+                ><el-button
+                  class="app-icon-button series-icon"
+                  :icon="ArrowRight"
+                  aria-label="下一页"
+                  :disabled="loading || !result.hasMore"
+                  @click="turnPage(1)" /></span
+            ></el-tooltip>
+          </div>
+        </footer>
+        <details v-if="view === 'discover' && result" class="source-details">
+          <summary>来源与评分说明</summary>
+          <p>{{ result.notice }}</p>
+          <p>
+            豆瓣新近列表按来源排序；Bangumi 最新列表来自放送日历；TVmaze
+            无关键词时展示当日网络播出作品。关键词结果的覆盖范围因来源而异。默认不限年份，可用年份筛选缩小范围；自建片库按实际采集或导入的数据检索。
+          </p>
+          <p v-for="source in result.sources" :key="source.source">
+            <strong>{{ source.label }}</strong> · {{ source.message || '数据已返回'
+            }}<span v-if="source.state === 'stale'">（当前为缓存数据）</span>
+          </p>
+          <p>
+            来源：<a href="https://movie.douban.com/tv/" target="_blank" rel="noopener noreferrer"
+              >豆瓣</a
+            >
+            · <a href="https://bgm.tv/" target="_blank" rel="noopener noreferrer">Bangumi</a> ·
+            <a href="https://www.tvmaze.com/api" target="_blank" rel="noopener noreferrer"
+              >TVmaze（CC BY-SA）</a
+            >。未评分显示“暂无评分”，读取失败显示“评分待获取”。
+          </p>
+        </details>
+      </template>
     </div>
 
     <el-dialog
@@ -526,6 +548,7 @@ import {
   VideoPlay,
 } from '@element-plus/icons-vue';
 import PageBackButton from '@/components/navigation/PageBackButton.vue';
+import FeatureAccessHint from '@/components/permissions/FeatureAccessHint.vue';
 import SeriesPoster from './SeriesPoster.vue';
 import SeriesLibraryActions from './SeriesLibraryActions.vue';
 import SeriesCatalogInfo from './SeriesCatalogInfo.vue';
@@ -545,17 +568,22 @@ import {
   type SeriesList,
 } from '@/api/series';
 import { getErrorMessage } from '@/utils/errors';
+import BookExplorer from './books/BookExplorer.vue';
 
 defineOptions({ name: 'SeriesSearchPage' });
 const route = useRoute(),
   router = useRouter();
 const library = useSeriesLibrary();
-const view = ref<'discover' | 'library'>(route.query.view === 'library' ? 'library' : 'discover');
+const view = ref<'discover' | 'library' | 'books'>(
+  route.query.view === 'books' ? 'books' : route.query.view === 'library' ? 'library' : 'discover',
+);
+const books = ref<InstanceType<typeof BookExplorer>>();
 const libraryLists: { value: SeriesList; label: string }[] = [
   { value: 'all', label: '全部' },
   { value: 'favorite', label: '收藏' },
   { value: 'want', label: '想看' },
   { value: 'watching', label: '正在观看' },
+  { value: 'watched', label: '已看完' },
 ];
 const libraryList = ref<SeriesList>(
   libraryLists.some((list) => list.value === route.query.list)
@@ -577,7 +605,7 @@ const displayItems = computed(() =>
 const displayLoading = computed(() =>
   view.value === 'library' ? libraryLoading.value : loading.value,
 );
-function chooseView(value: 'discover' | 'library') {
+function chooseView(value: 'discover' | 'library' | 'books') {
   if (view.value === value) return;
   view.value = value;
   void router.replace({
@@ -588,6 +616,14 @@ function chooseView(value: 'discover' | 'library') {
       libraryRegion: libraryRegion.value || undefined,
     },
   });
+  if (value === 'books') {
+    controller?.abort();
+    libraryController?.abort();
+    detailVisible.value = false;
+    playbackVisible.value = false;
+    return;
+  }
+  void library.refreshStatus();
   if (value === 'library') void loadLibrary();
   else if (!result.value) void load();
 }
@@ -647,7 +683,8 @@ function turnLibraryPage(direction: number) {
   document.querySelector('.series-page')?.scrollTo({ top: 0, behavior: 'instant' });
 }
 function reloadCurrent() {
-  if (view.value === 'library') {
+  if (view.value === 'books') books.value?.reload();
+  else if (view.value === 'library') {
     void library.refreshStatus();
     void loadLibrary();
   } else void load();
@@ -668,6 +705,8 @@ const kinds: { value: SeriesKind; label: string }[] = [
 const sources = [
   { value: 'all', label: '聚合来源' },
   { value: 'catalog', label: '自建片库' },
+  { value: 'cms360', label: '360资源' },
+  { value: 'cmslz', label: '量子资源' },
   { value: 'douban', label: '豆瓣' },
   { value: 'bangumi', label: 'Bangumi 动漫' },
   { value: 'tvmaze', label: 'TVmaze 海外' },
@@ -878,6 +917,7 @@ watch(detailVisible, (visible) => {
   if (!visible) detailController?.abort();
 });
 onMounted(() => {
+  if (view.value === 'books') return;
   void library.refreshStatus();
   if (view.value === 'library') void loadLibrary();
   else void load();

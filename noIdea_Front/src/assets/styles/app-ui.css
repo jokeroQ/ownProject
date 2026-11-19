@@ -1,4 +1,8 @@
 /* Reusable UI contracts. See /UI_GUIDELINES.md before adding page-level overrides. */
+.app-edit-restricted {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 html .el-dialog.app-dialog--custom-header .el-dialog__header {
   padding-right: 0;
 }
@@ -163,7 +167,8 @@ html .el-dialog.app-dialog--custom-header .el-dialog__header {
   overscroll-behavior: contain;
   scroll-padding-block-start: calc(var(--app-button-height) + var(--app-space-4));
 }
-.app-table-viewport > .app-table__hint {
+.app-table-viewport > .app-table__hint,
+.app-table-viewport > .app-table__notice {
   flex-shrink: 0;
 }
 .app-page__content--workspace {
@@ -299,13 +304,19 @@ html .el-dialog.app-dialog--custom-header .el-dialog__header {
   opacity: 0.6;
   pointer-events: none;
 }
-.app-table__hint {
-  display: none;
+.app-table__hint,
+.app-table__notice {
   margin: 0;
   padding: var(--app-space-2) var(--app-space-4);
   border-bottom: 1px solid var(--el-border-color-lighter);
   color: var(--theme-muted);
   font-size: var(--app-font-caption-size);
+}
+.app-table__hint {
+  display: none;
+}
+.app-table__notice[role='alert'] {
+  color: var(--el-color-danger);
 }
 .app-table-pagination {
   display: flex;

@@ -4,6 +4,10 @@ const { validatePosterUrl, imageType, createPosterService } = require('../servic
 test('海报只允许已接入CDN的固定图片路径，拒绝内网、任意端口与非图片', () => {
   const valid = 'https://img2.doubanio.com/view/photo/s_ratio_poster/public/p2886376181.jpg';
   assert.equal(validatePosterUrl(valid), valid);
+  const bookCover = 'https://img3.doubanio.com/view/subject/s/public/s2768378.jpg';
+  assert.equal(validatePosterUrl(bookCover), bookCover);
+  assert.equal(validatePosterUrl(bookCover.replace('/subject/s/', '/subject/l/')), bookCover.replace('/subject/s/', '/subject/l/'));
+  assert.throws(() => validatePosterUrl(bookCover.replace('/public/', '/private/')), { status: 400 });
   for (const value of ['http://127.0.0.1/x', valid + '?url=http://localhost', valid.replace('.com/', '.com:8443/'), 'https://img2.doubanio.com.evil.test/a.jpg', 'https://img2.doubanio.com/admin', ['x'], 'file:///tmp/x']) assert.throws(() => validatePosterUrl(value), { status: 400 });
   assert.throws(() => imageType(Buffer.from('<html>captcha</html>')), { status: 502 });
 });

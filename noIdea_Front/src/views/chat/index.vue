@@ -5,6 +5,7 @@
         <PageBackButton @click="goBack" />
         <div class="page-title app-page__heading">
           <h1 class="app-page__title">聊天社区</h1>
+          <FeatureAccessHint />
           <p class="app-page__description">一对一私聊，让交流随时发生</p>
         </div>
         <div class="account-state">
@@ -66,6 +67,7 @@
               没有找到其他用户，试试完整用户名。
             </p>
             <button
+              v-edit-access="'chat'"
               v-for="user in searchResults"
               :key="user.id"
               :data-chat-user="user.id"
@@ -201,6 +203,7 @@
                           <template v-else-if="message.status === 'failed'">
                             <span class="send-error">发送失败</span>
                             <el-button
+                              v-edit-access="'chat'"
                               link
                               class="text-button"
                               data-chat-retry
@@ -231,7 +234,7 @@
                 ↓ 回到最新消息
               </el-button>
             </div>
-            <form class="composer" @submit.prevent="sendMessage">
+            <form v-edit-access="'chat'" class="composer" @submit.prevent="sendMessage">
               <label class="sr-only" for="chat-draft">输入消息</label>
               <textarea
                 id="chat-draft"
@@ -295,6 +298,10 @@ import {
   type ReadReceipt,
 } from '@/api/chat';
 import { clearLogin, getCurrentUser, getToken } from '@/utils/auth';
+import { useFeatureAccess } from '@/utils/featureAccess';
+const { canEdit } = useFeatureAccess('chat');
+
+import FeatureAccessHint from '@/components/permissions/FeatureAccessHint.vue';
 
 defineOptions({ name: 'PrivateChat' });
 
@@ -682,6 +689,7 @@ async function searchUsers() {
   }
 }
 async function startConversation(user: ChatUser) {
+  if (!canEdit.value) return;
   if (creatingUserId.value !== null) return;
   const epoch = sessionEpoch;
   creatingUserId.value = user.id;
@@ -722,6 +730,7 @@ async function submitPending(pending: PendingMessage) {
   }
 }
 function sendMessage() {
+  if (!canEdit.value) return;
   if (!canSend.value || !currentUser.value || selectedId.value === null || composing.value) return;
   const pending: PendingMessage = {
     conversationId: selectedId.value,
@@ -746,6 +755,7 @@ function newClientMessageId() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 function retryMessage(clientMessageId: string) {
+  if (!canEdit.value) return;
   const pending = pendingMessages.value.find((item) => item.clientMessageId === clientMessageId);
   if (pending && pending.status === 'failed') void submitPending(pending);
 }

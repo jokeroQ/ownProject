@@ -5,6 +5,7 @@
         <PageBackButton @click="goBack" />
         <div class="app-page__heading">
           <h1 class="app-page__title">我的签名板</h1>
+          <FeatureAccessHint />
           <p class="app-page__description">用鼠标、手指或触控笔留下签名</p>
         </div>
       </header>
@@ -20,7 +21,9 @@
           <footer ref="signatureControls" class="signature-controls">
             <p class="signature-hint">在画布内书写，调整窗口或旋转屏幕会保留笔迹。</p>
             <div class="signature-actions">
-              <el-button data-signature-clear @click="goClear">清空</el-button>
+              <el-button v-edit-access="'signPad'" data-signature-clear @click="goClear"
+                >清空</el-button
+              >
               <el-button type="primary" data-signature-save @click="goSave">保存签名</el-button>
               <button
                 v-if="signatureImg"
@@ -74,6 +77,10 @@ import PageBackButton from '@/components/navigation/PageBackButton.vue';
 import { Close } from '@element-plus/icons-vue';
 import { useRoute, useRouter } from 'vue-router';
 import SignaturePad, { type PointGroup } from 'signature_pad';
+import { useFeatureAccess } from '@/utils/featureAccess';
+const { canEdit } = useFeatureAccess('signPad');
+
+import FeatureAccessHint from '@/components/permissions/FeatureAccessHint.vue';
 
 defineOptions({ name: 'SignaturePage' });
 
@@ -145,6 +152,7 @@ function resizeCanvas() {
     minWidth: 1,
     maxWidth: 2.5,
   });
+  if (!canEdit.value) signaturePad.off();
   if (data.length) signaturePad.fromData(scaleSignature(data, scale));
 }
 function scheduleResize() {
@@ -167,6 +175,7 @@ function goBack() {
   });
 }
 function goClear() {
+  if (!canEdit.value) return;
   signaturePad?.clear();
   signatureImg.value = '';
   status.value = '画布已清空';

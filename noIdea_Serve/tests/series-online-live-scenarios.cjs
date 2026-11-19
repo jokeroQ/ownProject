@@ -1,0 +1,31 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+module.exports = async ({ page, artifacts }) => {
+  page.setDefaultTimeout(30000);
+  await require('../migrations/series')();
+  const { SeriesCatalog } = require('../models');
+  assert.equal(await SeriesCatalog.count(), 0);
+  const title = '十万狂花入梦来';
+  const origin = new URL(page.url()).origin;
+  await page.goto(origin + '/series?source=catalog&year=all&keyword=' + encodeURIComponent(title));
+  const card = page.locator('.series-card[data-series-id^="cms360:"]').filter({ hasText: title }).first();
+  await card.waitFor({ timeout: 45000 });
+  const id = await card.getAttribute('data-series-id');
+  assert.ok(await SeriesCatalog.findByPk(id), '真实在线新条目已自动入库');
+  await card.getByRole('button', { name: '查看' + title + '详情', exact: true }).click();
+  await page.getByRole('button', { name: '选集播放', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '选集播放', exact: true });
+  await dialog.locator('.episode-grid .el-button').first().click();
+  const episodeCount = await dialog.locator('.episode-grid .el-button').count();
+  await page.waitForFunction(() => document.querySelector('.playback video')?.readyState >= 2, {}, { timeout: 30000 });
+  await dialog.locator('video').evaluate(video => video.play());
+  await page.waitForFunction(() => document.querySelector('.playback video')?.currentTime >= 3, {}, { timeout: 30000 });
+  const media = await dialog.locator('video').evaluate(video => ({ currentTime: video.currentTime, duration: video.duration, width: video.videoWidth, height: video.videoHeight }));
+  assert.ok(media.width > 0 && media.duration > 300);
+  if (artifacts) { fs.mkdirSync(artifacts, { recursive: true }); fs.writeFileSync(path.join(artifacts, 'online-live-result.json'), JSON.stringify({ id, title, episodeCount, ...media }, null, 2)); }
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
+  await page.reload(); await card.waitFor();
+  console.log('PASS: 真实在线新剧检索、空片库自动收录、来源ID直接取得分集、实际视频解码播放及刷新保留');
+  console.log(JSON.stringify({ id, title, episodeCount, ...media }));
+};

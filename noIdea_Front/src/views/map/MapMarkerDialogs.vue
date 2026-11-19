@@ -31,6 +31,7 @@
           /></el-tooltip>
           <el-tooltip content="编辑标记" :show-after="250" :trigger-keys="[]"
             ><el-button
+              v-edit-access="'map'"
               class="app-icon-button"
               :icon="EditPen"
               :aria-label="`编辑 ${marker.name}`"
@@ -38,6 +39,7 @@
           /></el-tooltip>
           <el-tooltip content="删除标记" :show-after="250" :trigger-keys="[]"
             ><el-button
+              v-edit-access="'map'"
               class="app-icon-button"
               :icon="Delete"
               :aria-label="`删除 ${marker.name}`"
@@ -108,7 +110,7 @@
     <p class="marker-storage-note">名称、地址、备注和坐标均可编辑，保存后在本机保留。</p>
     <template #footer
       ><el-button @click="editorOpen = false">取消</el-button
-      ><el-button type="primary" @click="save">保存标记</el-button></template
+      ><el-button v-edit-access="'map'" type="primary" @click="save">保存标记</el-button></template
     >
   </el-dialog>
 </template>

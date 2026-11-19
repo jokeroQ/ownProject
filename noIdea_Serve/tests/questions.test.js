@@ -93,6 +93,27 @@ test('自定义刷题：隔离数据库、迁移、分类题目CRUD、完整练�
       const categories = (await request('GET', '/categories', a)).body.data;
       assert.equal(categories.reduce((sum, row) => sum + row.count, 0), list.total);
     });
+    await t.test('多分类合并练习与分页搜索，去重并校验所有分类归属', async () => {
+      const expected = (await request('GET', '/practice?categoryId=all', a)).body.data.ids;
+      const excluded = (await request('POST', '/categories', a, { name: '范围外' })).body.data;
+      const foreign = (await request('POST', '/categories', b, { name: '其他账号' })).body.data;
+      const outside = (await request('POST', '', a, { categoryId: excluded.id, question: '分页范围外', answer: '' })).body.data;
+      const query = `categoryIds=${c2.id},${c1.id},${c2.id}`;
+      const practice = await request('GET', `/practice?${query}&keyword=不匹配&page=2`, a);
+      assert.deepEqual(practice.body.data.ids, expected);
+      assert.ok(!(await request('GET', `?${query}`, a)).body.data.items.some(item => item.id === outside.id));
+      const found = (await request('GET', `?${query}&keyword=${encodeURIComponent('分页')}&page=2`, a)).body.data;
+      assert.equal(found.total, 35);
+      assert.equal(found.items.length, 15);
+      assert.ok(found.items.every(item => item.categoryId === c2.id));
+      for (const route of ['', '/practice']) {
+        assert.equal((await request('GET', `${route}?categoryIds=${c1.id},${foreign.id}`, a)).status, 404);
+        assert.equal((await request('GET', `${route}?categoryIds=${c1.id},2147483647`, a)).status, 404);
+        for (const invalid of ['categoryIds=', 'categoryIds[]=1', 'categoryIds=all,1', 'categoryIds=1,,2', 'categoryIds=1&categoryId=all', `categoryIds=${Array(101).fill(1).join(',')}`]) {
+          assert.equal((await request('GET', `${route}?${invalid}`, a)).status, 400, invalid);
+        }
+      }
+    });
     await t.test('删除题目与分类仅影响当前账号目标数据，迁移再次运行保留题库', async () => {
       assert.equal((await request('DELETE', '/' + q1.id, a)).status, 200);
       assert.equal((await request('DELETE', '/' + q1.id, a)).status, 404);

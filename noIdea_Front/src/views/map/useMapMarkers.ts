@@ -1,6 +1,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { getCurrentUser } from '@/utils/auth';
+import { useFeatureAccess } from '@/utils/featureAccess';
 
 export interface MapMarker {
   id: string;
@@ -15,6 +16,7 @@ export interface MapMarker {
 }
 export type MarkerEdit = Pick<MapMarker, 'id' | 'name' | 'lng' | 'lat' | 'address' | 'description'>;
 export function useMapMarkers() {
+  const { canEdit } = useFeatureAccess('map');
   const markers = ref<MapMarker[]>([]);
   let key = '',
     warned = false;
@@ -70,6 +72,7 @@ export function useMapMarkers() {
     }
   }
   function persist(next: MapMarker[]) {
+    if (!canEdit.value) return;
     markers.value = next;
     if (!key) return;
     try {

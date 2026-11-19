@@ -122,3 +122,28 @@ exports.resetPassword = async (operatorId, value, body) => {
   disconnect(targetId);
   return { data: { userId: targetId, requiresLogin: true }, message: '密码已重置，该用户需要重新登录' };
 };
+
+exports.getPermissions = async (operatorId, value) => {
+  const operator = await User.findByPk(operatorId, { attributes: ['id', 'role'] });
+  if (operator?.role !== 'admin') fail('无管理员权限', 403);
+  const target = await User.findByPk(positiveInteger(value, '用户编号'));
+  if (!target) fail('用户不存在', 404);
+  const { FEATURES, effectivePermissions } = require('./featurePermissions');
+  return { user: managedUser(target), features: FEATURES, permissions: effectivePermissions(target) };
+};
+exports.updatePermissions = async (operatorId, value, body) => {
+  const targetId = positiveInteger(value, '用户编号');
+  const { effectivePermissions, permissionPatch } = require('./featurePermissions');
+  const patch = permissionPatch(body);
+  const result = await sequelize.transaction(async transaction => {
+    const target = await lockedUsers(operatorId, targetId, transaction);
+    if (target.role === 'admin') fail('管理员拥有全部功能权限，如需限制请先调整为普通用户', 409);
+    const previous = effectivePermissions(target), permissions = { ...previous, ...patch };
+    if (JSON.stringify(previous) === JSON.stringify(permissions)) return { data: { user: managedUser(target), permissions }, requiresLogin: false, message: '功能权限未发生变化' };
+    await target.update({ feature_permissions: permissions }, { transaction });
+    await Session.destroy({ where: { user_id: targetId }, transaction });
+    return { data: { user: managedUser(target), permissions }, requiresLogin: true, message: '功能权限已保存，该用户需要重新登录' };
+  });
+  if (result.requiresLogin) disconnect(targetId);
+  return result;
+};

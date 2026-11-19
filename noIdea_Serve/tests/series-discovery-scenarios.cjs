@@ -39,7 +39,6 @@ module.exports = async ({ page, api, artifacts }) => {
     }
     await page.goto(origin + '/series?source=tvmaze&year=all');
     await open();
-    await dialog.getByRole('button', { name: '自动查找片源', exact: true }).click();
     await dialog.getByRole('button', { name: '第1集', exact: true }).waitFor();
     await dialog.getByText('名称、年份和季数匹配', { exact: true }).waitFor({ state: 'hidden' });
     const stored = (await request('GET', '/series/playback/saved/' + encodeURIComponent(item.id))).body.data;
