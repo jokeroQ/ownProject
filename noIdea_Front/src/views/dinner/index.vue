@@ -6,76 +6,120 @@
         <div class="app-page__heading">
           <h1 class="app-page__title">今晚吃什么</h1>
           <FeatureAccessHint />
-          <p class="app-page__description">把纠结交给转盘，把好心情留给晚餐。</p>
         </div>
-        <el-button
-          v-edit-access="'dinner'"
-          :icon="Edit"
-          :disabled="loading || spinning || !!error"
-          @click="openEditor"
-          >编辑选项</el-button
-        >
       </header>
       <el-alert v-if="error" :title="error" type="error" :closable="false"
         ><el-button text @click="load">重新加载</el-button></el-alert
       >
-      <main class="dinner-layout" v-loading="loading">
-        <section class="wheel-stage" aria-label="晚餐转盘">
-          <span class="eyebrow">DINNER TIME</span>
-          <div class="wheel-frame">
-            <span class="wheel-pointer" aria-hidden="true"></span>
-            <svg
-              viewBox="0 0 400 400"
-              class="dinner-wheel"
-              :class="{ spinning, 'many-options': options.length > 12 }"
-              :style="{ transform: `rotate(${rotation}deg)`, transitionDuration: `${duration}ms` }"
-              aria-hidden="true"
+      <div v-if="settings" class="dinner-toolbar app-toolbar" aria-label="晚餐方案">
+        <div class="dinner-selectors">
+          <div class="dinner-selector">
+            <label for="dinner-plan">当前方案</label>
+            <el-select
+              id="dinner-plan"
+              :model-value="selectedPlanId"
+              :disabled="controlsDisabled"
+              aria-label="当前方案"
+              @change="switchPlan"
             >
-              <g v-for="(option, index) in options" :key="index">
-                <path
-                  :d="sector(index)"
-                  :fill="colors[index % colors.length]"
-                  stroke="var(--el-bg-color)"
-                  stroke-width="2"
-                />
-                <text
-                  :x="labelPoint(index).x"
-                  :y="labelPoint(index).y"
-                  :transform="`rotate(${labelAngle(index)}, ${labelPoint(index).x}, ${labelPoint(index).y})`"
-                  text-anchor="middle"
-                  dominant-baseline="central"
-                  :font-size="options.length > 12 ? 11 : 13"
-                >
-                  {{ Array.from(option).slice(0, 7).join('')
-                  }}{{ Array.from(option).length > 7 ? '…' : '' }}
-                </text>
-              </g>
-            </svg>
-            <button
-              class="spin-button"
-              data-dinner-spin
-              :disabled="loading || spinning || !!error"
-              @click="spin"
-            >
-              {{ spinning ? '转动中' : '开转'
-              }}<span>{{ spinning ? '美味在路上' : '让美味决定' }}</span>
-            </button>
+              <el-option
+                v-for="plan in settings.plans"
+                :key="plan.id"
+                :label="plan.name"
+                :value="plan.id"
+              />
+            </el-select>
           </div>
-          <p class="wheel-caption">每个选项机会相同 · {{ options.length }} 种晚餐灵感</p>
+          <div v-if="categories.some(Boolean)" class="dinner-selector">
+            <label for="dinner-category">参与类型</label>
+            <el-select
+              id="dinner-category"
+              :model-value="selectedCategories"
+              multiple
+              filterable
+              clearable
+              placeholder="全部类型"
+              :popper-options="viewportPopperOptions"
+              :disabled="controlsDisabled"
+              aria-label="参与类型"
+              @change="selectCategories"
+            >
+              <template #tag>
+                <span v-if="selectedCategories.length" class="dinner-selected-types">
+                  {{
+                    selectedCategories.length === 1
+                      ? selectedCategories[0] || '未标类型'
+                      : `已选 ${selectedCategories.length} 类`
+                  }}
+                </span>
+              </template>
+              <el-option
+                v-for="category in categories"
+                :key="category"
+                :label="category || '未标类型'"
+                :value="category"
+              />
+            </el-select>
+          </div>
+        </div>
+        <div v-if="canEdit" class="dinner-plan-actions app-toolbar__actions">
+          <el-tooltip content="新建方案" :trigger-keys="[]">
+            <el-button
+              v-edit-access="'dinner'"
+              class="app-icon-button"
+              :icon="Plus"
+              :disabled="controlsDisabled"
+              aria-label="新建方案"
+              @click="openEditor()"
+            />
+          </el-tooltip>
+          <el-tooltip content="编辑方案与选项" :trigger-keys="[]">
+            <el-button
+              v-edit-access="'dinner'"
+              class="app-icon-button"
+              :icon="Edit"
+              :disabled="controlsDisabled"
+              aria-label="编辑选项"
+              @click="openEditor(activePlan)"
+            />
+          </el-tooltip>
+          <el-tooltip v-if="settings.plans.length > 1" content="删除当前方案" :trigger-keys="[]">
+            <el-button
+              v-edit-access="'dinner'"
+              class="app-icon-button"
+              :icon="Delete"
+              :disabled="controlsDisabled"
+              aria-label="删除当前方案"
+              @click="removePlan"
+            />
+          </el-tooltip>
+        </div>
+      </div>
+      <main class="dinner-layout" v-loading="loading">
+        <section v-if="options.length" class="wheel-stage" aria-label="晚餐转盘">
+          <DinnerWheel
+            :entries="wheelEntries"
+            :angle="wheelAngle"
+            :turn="spinTurn"
+            :duration="duration"
+            :show-names="showWheelNames"
+            :disabled="controlsDisabled || options.length < 2"
+            @spin="spin"
+          />
+          <el-switch
+            v-model="showWheelNames"
+            class="wheel-names-switch"
+            aria-label="显示选项名称"
+            active-text="显示名称"
+            :disabled="spinning"
+          />
         </section>
-        <aside class="dinner-details">
+        <aside v-if="activePlan" class="dinner-details">
           <div class="dinner-result" role="status" aria-live="polite">
-            <span>{{
-              spinning ? '正在挑选晚餐…' : result ? '今晚就吃' : '今天的晚餐，等你揭晓'
-            }}</span>
-            <h2>{{ spinning ? '好吃的马上到' : result || '吃点开心的' }}</h2>
-            <p>
-              {{
-                result && !spinning
-                  ? '答案已经有了，出发去享用吧。'
-                  : '点击转盘中央，看看今天和哪道美味有缘。'
-              }}
-            </p>
+            <span v-if="result">今晚就吃</span>
+            <h2 v-if="result">{{ result }}</h2>
+            <span v-else-if="options.length < 2">至少 2 项才能转动，请切换类型。</span>
+            <span v-else>{{ spinning ? '正在转动…' : '点击转盘开始' }}</span>
           </div>
           <div class="options-heading">
             <h2>候选菜单</h2>
@@ -83,80 +127,140 @@
           </div>
           <ul class="dinner-options" aria-label="候选菜单" tabindex="0">
             <li
-              v-for="(option, index) in options"
-              :key="index"
-              :class="{ chosen: result === option && !spinning }"
+              v-for="option in wheelEntries"
+              :key="option.label"
+              :class="{ chosen: result === option.label && !spinning }"
             >
-              <i :style="{ background: colors[index % colors.length] }"></i>{{ option
-              }}<span v-if="result === option && !spinning">今晚推荐</span>
+              <i :style="{ background: option.color }" aria-hidden="true"></i>
+              <span>{{ option.label }}</span>
+              <span v-if="option.category" class="dinner-option-category">{{
+                option.category
+              }}</span>
             </li>
           </ul>
-          <p class="save-note">选项保存到当前账号，换台设备也能继续使用。</p>
         </aside>
       </main>
       <el-dialog
         v-model="editing"
-        title="编辑晚餐选项"
-        width="460"
+        :title="editingPlanId ? '编辑晚餐方案' : '新建晚餐方案'"
+        width="520"
+        destroy-on-close
         :close-on-click-modal="!saving"
         :show-close="!saving"
         :close-on-press-escape="!saving"
       >
-        <p class="editor-hint">设置 2–16 项，每项最多 12 个字，名称不能重复。</p>
-        <div class="option-editor app-form">
+        <div class="app-form">
+          <div class="dinner-editor-plan app-form-row app-form-row--action">
+            <label for="dinner-plan-name">方案名称</label>
+            <el-input
+              id="dinner-plan-name"
+              v-model="draft.name"
+              maxlength="24"
+              :disabled="saving"
+              aria-label="方案名称"
+              placeholder="如工作日晚餐"
+            />
+            <el-tooltip content="添加选项" :trigger-keys="[]">
+              <el-button
+                class="app-icon-button"
+                :icon="Plus"
+                aria-label="添加选项"
+                :disabled="optionLimitReached || saving"
+                @click="addOption"
+              />
+            </el-tooltip>
+            <p class="app-form-help" role="status">
+              {{
+                optionLimitReached
+                  ? `已达 ${maxOptions} 项，删除后可添加。`
+                  : `每套方案 2–${maxOptions} 项。输入新类型后选中即可添加。`
+              }}
+            </p>
+          </div>
           <div
-            v-for="(_, index) in draft"
-            :key="index"
+            v-for="(option, index) in draft.options"
+            :key="option.id"
             class="option-row app-form-row app-form-row--action"
           >
-            <label :for="`dinner-option-${index}`">选项 {{ index + 1 }}</label
-            ><el-input
-              :id="`dinner-option-${index}`"
-              v-model="draft[index]"
-              maxlength="12"
-              :disabled="saving"
-              :aria-label="`选项 ${index + 1}`"
-            /><el-button
-              class="app-icon-button"
-              :icon="Delete"
-              :aria-label="`删除选项 ${index + 1}`"
-              title="删除选项"
-              :disabled="draft.length <= 2 || saving"
-              @click="draft.splice(index, 1)"
-            />
+            <label :for="`dinner-option-${option.id}`">选项 {{ index + 1 }}</label>
+            <div class="dinner-option-fields">
+              <el-input
+                :id="`dinner-option-${option.id}`"
+                v-model="option.label"
+                maxlength="12"
+                :disabled="saving"
+                :aria-label="`选项 ${index + 1}`"
+                placeholder="选项名称"
+              />
+              <el-select-v2
+                :model-value="option.category"
+                :options="editorCategories"
+                filterable
+                allow-create
+                default-first-option
+                :popper-options="viewportPopperOptions"
+                :disabled="saving"
+                :aria-label="`选项 ${index + 1} 的类型`"
+                placeholder="可新建"
+                @change="setOptionCategory(option, $event)"
+              >
+                <template #prefix>类型</template>
+              </el-select-v2>
+            </div>
+            <el-tooltip :content="`删除选项 ${index + 1}`" :trigger-keys="[]">
+              <el-button
+                class="app-icon-button"
+                :icon="Delete"
+                :aria-label="`删除选项 ${index + 1}`"
+                :disabled="draft.options.length <= 2 || saving"
+                @click="draft.options.splice(index, 1)"
+              />
+            </el-tooltip>
+          </div>
+          <div class="app-form-row">
+            <span></span>
+            <div class="app-form-control app-form-control--flush">
+              <el-button text :disabled="saving" @click="restoreOptions">恢复默认选项</el-button>
+            </div>
           </div>
         </div>
-        <div class="editor-actions">
-          <el-button :icon="Plus" :disabled="draft.length >= 16 || saving" @click="draft.push('')"
-            >添加选项</el-button
-          ><el-button text :disabled="saving" @click="draft = [...defaults]">恢复默认</el-button>
-        </div>
-        <template #footer
-          ><el-button :disabled="saving" @click="editing = false">取消</el-button
-          ><el-button v-edit-access="'dinner'" type="primary" :loading="saving" @click="save"
-            >保存选项</el-button
-          ></template
-        >
+        <template #footer>
+          <el-button :disabled="saving" @click="editing = false">取消</el-button>
+          <el-button v-edit-access="'dinner'" type="primary" :loading="saving" @click="save">
+            保存方案
+          </el-button>
+        </template>
       </el-dialog>
     </div>
   </div>
 </template>
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref } from 'vue';
+import { computed, nextTick, onMounted, onBeforeUnmount, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Edit, Delete, Plus } from '@element-plus/icons-vue';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import PageBackButton from '@/components/navigation/PageBackButton.vue';
-import apiClient from '@/api/apiClient';
-import { getErrorMessage, showErrorMessage } from '@/utils/errors';
-import { ElMessage } from 'element-plus';
-import { useFeatureAccess } from '@/utils/featureAccess';
-const { canEdit } = useFeatureAccess('dinner');
-
 import FeatureAccessHint from '@/components/permissions/FeatureAccessHint.vue';
+import {
+  chooseDinnerPlan,
+  deleteDinnerPlan,
+  getDinnerSettings,
+  saveDinnerPlan,
+  type DinnerOption,
+  type DinnerPlan,
+  type DinnerPlanInput,
+  type DinnerSettings,
+} from '@/api/dinner';
+import { getErrorMessage, showErrorMessage } from '@/utils/errors';
+import { useFeatureAccess } from '@/utils/featureAccess';
+import { viewportPopperOptions } from '@/utils/ui';
+import DinnerWheel from './DinnerWheel.vue';
 
 defineOptions({ name: 'DinnerWheelPage' });
+const { canEdit } = useFeatureAccess('dinner');
 const router = useRouter(),
   route = useRoute();
+const maxOptions = 99;
 const defaults = ['火锅', '牛肉面', '饺子', '炒饭', '麻辣烫', '烤肉', '轻食沙拉', '家常菜'];
 const colors = [
   '#eabf92',
@@ -168,91 +272,201 @@ const colors = [
   '#9dcac7',
   '#bcc2e3',
 ];
-const options = ref([...defaults]),
-  draft = ref<string[]>([]),
-  result = ref('');
+const settings = ref<DinnerSettings | null>(null);
+const selectedPlanId = ref('');
+const selectedCategories = ref<string[]>([]);
+const activePlan = computed(() =>
+  settings.value?.plans.find((plan) => plan.id === selectedPlanId.value),
+);
+const categories = computed(() => [
+  ...new Set(activePlan.value?.options.map((option) => option.category)),
+]);
+const options = computed(() => {
+  const entries = activePlan.value?.options ?? [];
+  return selectedCategories.value.length
+    ? entries.filter((option) => selectedCategories.value.includes(option.category))
+    : entries;
+});
+const wheelEntries = computed(() =>
+  options.value.map((option, index) => ({ ...option, color: colors[index % colors.length] })),
+);
+const showWheelNames = ref(true);
+const editingPlanId = ref<string | null>(null);
+type DraftOption = DinnerOption & { id: number };
+type DinnerDraft = Omit<DinnerPlanInput, 'options'> & { options: DraftOption[] };
+const draft = ref<DinnerDraft>({ name: '', options: [] });
+let nextDraftOptionId = 0;
+const editorCategories = computed(() => {
+  const saved =
+    settings.value?.plans.flatMap((plan) => plan.options.map((option) => option.category)) ?? [];
+  const current = draft.value.options.map((option) => option.category);
+  const names = [...new Set([...current, ...saved].filter(Boolean))];
+  return [{ label: '不指定类型', value: '' }, ...names.map((value) => ({ label: value, value }))];
+});
+const optionLimitReached = computed(() => draft.value.options.length >= maxOptions);
+const result = ref('');
 const loading = ref(true),
   saving = ref(false),
   editing = ref(false),
-  spinning = ref(false),
   error = ref('');
-const rotation = ref(0),
-  duration = ref(4500);
+const wheelAngle = ref(0);
+const spinTurn = ref(0);
+const duration = ref(0);
+const spinning = computed(() => duration.value > 0);
+const controlsDisabled = computed(
+  () => loading.value || saving.value || spinning.value || !!error.value,
+);
 let timer = 0;
-const point = (angle: number, radius: number) => ({
-  x: 200 + Math.sin((angle * Math.PI) / 180) * radius,
-  y: 200 - Math.cos((angle * Math.PI) / 180) * radius,
-});
-function sector(index: number) {
-  const step = 360 / options.value.length,
-    a = point(index * step, 194),
-    b = point((index + 1) * step, 194);
-  return `M200 200 L${a.x} ${a.y} A194 194 0 ${step > 180 ? 1 : 0} 1 ${b.x} ${b.y} Z`;
-}
-const labelPoint = (index: number) => point(((index + 0.5) * 360) / options.value.length, 137);
-const labelAngle = (index: number) => {
-  const angle = ((index + 0.5) * 360) / options.value.length;
-  return angle > 180 ? angle - 270 : angle - 90;
-};
 async function load() {
   loading.value = true;
   error.value = '';
   try {
-    options.value = (await apiClient.get('/dinner')).data.data.options;
+    applySettings(await getDinnerSettings());
   } catch (e) {
-    error.value = getErrorMessage(e, '菜单加载失败，请重试');
+    error.value = getErrorMessage(e, '晚餐方案加载失败，请重试');
   } finally {
     loading.value = false;
   }
 }
-function openEditor() {
-  draft.value = [...options.value];
-  editing.value = true;
+function resetWheel() {
+  result.value = '';
+  duration.value = 0;
+  spinTurn.value = 0;
+  wheelAngle.value = 0;
 }
-async function save() {
-  if (!canEdit.value) return;
-  const values = draft.value.map((value) => value.trim());
-  if (
-    values.length < 2 ||
-    values.length > 16 ||
-    values.some((value) => !value || Array.from(value).length > 12) ||
-    new Set(values).size !== values.length
-  ) {
-    ElMessage.warning('请设置2–16个不同选项，每项1–12个字');
-    return;
-  }
+function showPlan(id: string) {
+  selectedPlanId.value = id;
+  selectedCategories.value = [];
+  resetWheel();
+}
+function applySettings(next: DinnerSettings) {
+  settings.value = next;
+  showPlan(next.activePlanId);
+}
+async function persist(change: () => Promise<DinnerSettings>, failureMessage: string) {
   saving.value = true;
   try {
-    options.value = (await apiClient.put('/dinner', { options: values })).data.data.options;
-    result.value = '';
-    rotation.value = 0;
-    editing.value = false;
-    ElMessage.success('晚餐选项已保存');
+    applySettings(await change());
+    return true;
   } catch (e) {
-    showErrorMessage(e, '保存失败，请重试');
+    showErrorMessage(e, failureMessage);
+    return false;
   } finally {
     saving.value = false;
   }
 }
+async function switchPlan(id: string) {
+  if (controlsDisabled.value || id === selectedPlanId.value) return;
+  if (!canEdit.value) {
+    showPlan(id);
+    return;
+  }
+  await persist(() => chooseDinnerPlan(id), '切换方案失败，请重试');
+}
+function selectCategories(categories: string[]) {
+  if (controlsDisabled.value) return;
+  selectedCategories.value = categories;
+  resetWheel();
+}
+function createDraftOption(option: DinnerOption = { label: '', category: '' }): DraftOption {
+  return { ...option, id: ++nextDraftOptionId };
+}
+function openEditor(plan?: DinnerPlan) {
+  if (!canEdit.value || controlsDisabled.value) return;
+  editingPlanId.value = plan?.id ?? null;
+  draft.value = {
+    name: plan?.name ?? '',
+    options: plan?.options.map(createDraftOption) ?? [createDraftOption(), createDraftOption()],
+  };
+  editing.value = true;
+}
+async function addOption() {
+  if (saving.value || optionLimitReached.value) return;
+  const option = createDraftOption();
+  draft.value.options.unshift(option);
+  await nextTick();
+  const input = document.getElementById(`dinner-option-${option.id}`);
+  input?.closest('.el-dialog__body')?.scrollTo({ top: 0 });
+  input?.focus();
+}
+function restoreOptions() {
+  draft.value.options = defaults.map((label) => createDraftOption({ label, category: '' }));
+}
+function setOptionCategory(option: DinnerOption, value: string) {
+  const name = value.trim();
+  if ((value && !name) || Array.from(name).length > 12) {
+    ElMessage.warning('类型名称需要 1–12 个字');
+    return;
+  }
+  option.category = name;
+}
+async function save() {
+  if (!canEdit.value || saving.value) return;
+  const name = draft.value.name.trim();
+  const options = draft.value.options.map(({ label, category }) => ({
+    label: label.trim(),
+    category: category.trim(),
+  }));
+  const labels = options.map((option) => option.label);
+  if (!name || Array.from(name).length > 24) {
+    ElMessage.warning('请输入 1–24 个字的方案名称');
+    return;
+  }
+  if (
+    labels.length < 2 ||
+    labels.length > maxOptions ||
+    labels.some((label) => !label || Array.from(label).length > 12) ||
+    new Set(labels).size !== labels.length
+  ) {
+    ElMessage.warning(`请设置 2–${maxOptions} 个不同选项，每项 1–12 个字`);
+    return;
+  }
+  if (
+    await persist(
+      () => saveDinnerPlan({ name, options }, editingPlanId.value),
+      '保存方案失败，请重试',
+    )
+  ) {
+    editing.value = false;
+    ElMessage.success('晚餐方案已保存');
+  }
+}
+async function removePlan() {
+  const plan = activePlan.value;
+  if (!plan || !canEdit.value || controlsDisabled.value || (settings.value?.plans.length ?? 0) < 2)
+    return;
+  try {
+    await ElMessageBox.confirm(`确定删除晚餐方案「${plan.name}」及其选项吗？`, '删除晚餐方案', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      confirmButtonClass: 'el-button--danger',
+    });
+  } catch {
+    return;
+  }
+  if (await persist(() => deleteDinnerPlan(plan.id), '删除方案失败，请重试')) {
+    ElMessage.success('晚餐方案已删除');
+  }
+}
 function spin() {
-  if (spinning.value || loading.value || error.value) return;
-  const random = new Uint32Array(1),
-    limit = Math.floor(0x100000000 / options.value.length) * options.value.length;
+  const entries = options.value;
+  if (controlsDisabled.value || entries.length < 2) return;
+  const random = new Uint32Array(1);
+  const limit = Math.floor(0x100000000 / entries.length) * entries.length;
   do {
     crypto.getRandomValues(random);
   } while (random[0] >= limit);
-  const index = random[0] % options.value.length;
-  spinning.value = true;
+  const index = random[0] % entries.length;
+  const targetAngle = 360 - ((index + 0.5) * 360) / entries.length;
   result.value = '';
   duration.value = matchMedia('(prefers-reduced-motion: reduce)').matches ? 80 : 4500;
-  rotation.value =
-    Math.ceil(rotation.value / 360) * 360 +
-    360 * 6 +
-    360 -
-    ((index + 0.5) * 360) / options.value.length;
+  spinTurn.value = 360 * 6 + ((targetAngle - wheelAngle.value + 360) % 360);
   timer = window.setTimeout(() => {
-    result.value = options.value[index];
-    spinning.value = false;
+    wheelAngle.value = targetAngle;
+    spinTurn.value = 0;
+    duration.value = 0;
+    result.value = entries[index].label;
   }, duration.value + 80);
 }
 function goBack() {
@@ -271,8 +485,51 @@ h2,
 p {
   margin: 0;
 }
-.dinner-page > .el-alert {
+.dinner-page .el-alert {
   flex-shrink: 0;
+}
+.dinner-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 616px) auto;
+  justify-content: start;
+  align-items: start;
+  flex-shrink: 0;
+  gap: var(--app-space-2);
+}
+.dinner-selectors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-2) var(--app-space-4);
+  min-width: 0;
+}
+.dinner-selector {
+  display: flex;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: var(--app-space-2);
+  min-width: 0;
+  max-width: 300px;
+}
+.dinner-selector label {
+  flex-shrink: 0;
+  color: var(--theme-muted);
+  font-size: var(--app-font-control-size);
+}
+.dinner-selector .el-select {
+  flex: 1;
+  min-width: 0;
+}
+.dinner-selected-types {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--theme-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dinner-plan-actions {
+  flex-wrap: nowrap;
+  gap: var(--app-space-1);
 }
 .dinner-layout {
   display: grid;
@@ -284,7 +541,7 @@ p {
   gap: var(--app-space-6);
 }
 .wheel-stage {
-  --wheel-chrome: 70px;
+  --wheel-chrome: calc(var(--app-button-height) + var(--app-space-2));
   container-type: size;
   display: flex;
   flex-direction: column;
@@ -292,86 +549,11 @@ p {
   justify-content: center;
   min-width: 0;
   min-height: 0;
-  gap: 14px;
-  padding: 12px;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
+  gap: var(--app-space-2);
+  padding: var(--app-space-2);
 }
-.eyebrow {
-  font-size: var(--app-font-caption-size);
-  line-height: 16px;
-  letter-spacing: 3px;
-  color: var(--theme-muted);
-}
-.wheel-frame {
-  position: relative;
+.wheel-names-switch {
   flex-shrink: 0;
-  width: min(100%, max(0px, calc(100cqh - var(--wheel-chrome))), 500px);
-  aspect-ratio: 1;
-}
-.dinner-wheel {
-  display: block;
-  width: 100%;
-  height: 100%;
-  transition-property: transform;
-  transition-timing-function: cubic-bezier(0.15, 0.7, 0.12, 1);
-  filter: drop-shadow(0 8px 16px #00000012);
-}
-.dinner-wheel text {
-  fill: #24313d;
-  font-weight: 600;
-  pointer-events: none;
-}
-.wheel-pointer {
-  position: absolute;
-  z-index: 2;
-  left: 50%;
-  top: -7px;
-  width: 20px;
-  height: 32px;
-  transform: translateX(-50%);
-  background: var(--el-color-primary);
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
-}
-.spin-button {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: clamp(52px, 22%, 88px);
-  aspect-ratio: 1;
-  padding: 0;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  border: 4px solid var(--el-bg-color);
-  background: var(--el-bg-color);
-  box-shadow: 0 2px 16px #0002;
-  color: var(--theme-text);
-  cursor: pointer;
-  font-size: clamp(14px, 4cqw, 20px);
-  font-weight: 700;
-  line-height: 1.2;
-}
-.spin-button span {
-  display: block;
-  margin-top: 3px;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--theme-muted);
-}
-.spin-button:disabled {
-  cursor: default;
-}
-.spin-button:focus-visible {
-  outline: 2px solid var(--el-color-primary);
-  outline-offset: 4px;
-}
-.wheel-caption {
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--theme-muted);
-  text-align: center;
 }
 .dinner-details {
   display: flex;
@@ -382,40 +564,33 @@ p {
   max-height: 100%;
   min-width: 0;
   min-height: 0;
-  gap: 14px;
-  padding: 8px 0;
+  gap: var(--app-space-3);
 }
 .dinner-result {
   flex-shrink: 0;
 }
 .dinner-result > span {
-  font-size: 12px;
+  font-size: var(--app-font-caption-size);
   color: var(--theme-muted);
 }
 .dinner-result h2 {
-  margin: 8px 0;
-  font-size: 27px;
+  margin-top: var(--app-space-1);
+  font-size: var(--app-page-title-size);
   line-height: 1.4;
   overflow-wrap: anywhere;
-}
-.dinner-result p {
-  font-size: 12px;
-  line-height: 1.8;
-  color: var(--theme-muted);
 }
 .options-heading {
   display: flex;
   flex-shrink: 0;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: var(--app-space-2);
 }
 .options-heading h2 {
-  font-size: 14px;
+  font-size: var(--app-font-body-size);
 }
-.options-heading span,
-.save-note {
-  font-size: 12px;
+.options-heading span {
+  font-size: var(--app-font-caption-size);
   color: var(--theme-muted);
 }
 .dinner-options {
@@ -426,29 +601,25 @@ p {
   flex: 0 1 auto;
   min-height: 0;
   margin: 0;
-  padding: 0 4px;
-  gap: 6px 12px;
+  padding: 0 var(--app-space-1);
+  gap: var(--app-space-1) var(--app-space-3);
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: none;
   list-style: none;
-}
-.dinner-options::-webkit-scrollbar {
-  display: none;
 }
 .dinner-options:focus-visible {
   outline: 2px solid var(--el-color-primary);
   outline-offset: 2px;
-  border-radius: 6px;
+  border-radius: var(--app-radius-control);
 }
 .dinner-options li {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--app-space-1);
   min-width: 0;
-  padding: 6px 0;
-  font-size: 13px;
+  padding: var(--app-space-1) 0;
+  font-size: var(--app-font-control-size);
   overflow-wrap: anywhere;
 }
 .dinner-options i {
@@ -461,125 +632,54 @@ p {
   color: var(--ui-accent-text);
   font-weight: 600;
 }
-.dinner-options li span {
-  margin-left: auto;
-  color: var(--ui-accent-text);
+.dinner-option-category {
+  color: var(--theme-muted);
   font-size: var(--app-font-caption-size);
   font-weight: 400;
 }
-.save-note {
-  flex-shrink: 0;
-  line-height: 1.8;
-}
-.editor-hint {
-  margin-bottom: 16px;
-  font-size: 12px;
-  color: var(--theme-muted);
-}
-.option-row .el-input {
+.dinner-option-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--app-space-2);
   min-width: 0;
 }
-.editor-actions {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 16px;
+.dinner-editor-plan {
+  position: sticky;
+  z-index: 1;
+  inset-block-start: 0;
+  row-gap: var(--app-space-2);
+  background: var(--el-bg-color-overlay);
+}
+.dinner-editor-plan > .app-form-help {
+  grid-column: 2 / -1;
+}
+@media (max-width: 460px) {
+  .dinner-option-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 @media (max-width: 760px) {
-  .spin-button span {
-    display: none;
-  }
   .dinner-layout {
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-    gap: 18px;
-  }
-  .dinner-result h2 {
-    font-size: 23px;
+    gap: var(--app-space-4);
   }
 }
 @media (max-width: 760px) and (orientation: portrait) {
-  .dinner-wheel text {
-    font-size: 18px;
-  }
-  .dinner-wheel.many-options text {
-    font-size: 15px;
-  }
   .dinner-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1.2fr) minmax(0, 1fr);
-    gap: 10px;
-  }
-  .wheel-stage {
-    --wheel-chrome: 34px;
-    gap: 10px;
-    padding: 8px;
-  }
-  .eyebrow {
-    display: none;
+    gap: var(--app-space-2);
   }
   .dinner-details {
     align-self: stretch;
-    gap: 10px;
-    padding: 0;
-  }
-  .dinner-result h2 {
-    margin: 4px 0;
-    font-size: 22px;
-  }
-  .dinner-result p {
-    font-size: var(--app-font-caption-size);
   }
   .dinner-options {
     flex: 1;
-    gap: 4px 12px;
-  }
-  .dinner-options li {
-    font-size: 12px;
-  }
-  .save-note {
-    font-size: var(--app-font-caption-size);
-  }
-}
-@media (max-width: 360px) {
-  .dinner-details {
-    gap: 8px;
-  }
-  .dinner-result p {
-    display: none;
-  }
-  .save-note {
-    font-size: var(--app-font-caption-size);
   }
 }
 @media (max-height: 500px) {
-  .spin-button span {
-    display: none;
-  }
-  .dinner-wheel text {
-    font-size: 16px;
-  }
-  .dinner-wheel.many-options text {
-    font-size: 13px;
-  }
-  .dinner-header p,
-  .eyebrow,
-  .save-note {
-    display: none;
-  }
-  .wheel-stage {
-    --wheel-chrome: 34px;
-    gap: 10px;
-    padding: 8px;
-  }
   .dinner-details {
-    gap: 10px;
-  }
-  .dinner-result h2 {
-    margin: 4px 0;
-    font-size: 22px;
-  }
-  .dinner-result p {
-    display: none;
+    gap: var(--app-space-2);
   }
 }
 </style>

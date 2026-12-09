@@ -89,9 +89,22 @@ async function main() {
     const open = async () => { await page.locator(`[data-home-add-bookmark="${menu.id}"]`).click(); await dialog.waitFor(); };
     const cancel = async () => { await dialog.getByRole('button', { name: '取消', exact: true }).click(); await dialog.waitFor({ state: 'hidden' }); };
     const save = async () => {
-      const response = page.waitForResponse(res => /\/api\/menu\/(?:add|update)Submenus\//.test(res.url()) && ['POST', 'PUT'].includes(res.request().method()));
-      await dialog.getByRole('button', { name: '确认', exact: true }).click(); assert.ok((await response).ok());
-      await dialog.waitFor({ state: 'hidden' });
+      const isBookmarkWrite = request => /\/api\/menu\/(?:add|update)Submenus\//.test(request.url()) && ['POST', 'PUT'].includes(request.method());
+      let writes = 0;
+      const countWrites = request => { if (isBookmarkWrite(request)) writes++; };
+      page.on('request', countWrites);
+      try {
+        const response = page.waitForResponse(res => isBookmarkWrite(res.request()));
+        await dialog.getByRole('button', { name: '确认', exact: true }).evaluate(button => {
+          button.click();
+          button.click();
+        });
+        assert.ok((await response).ok());
+        await dialog.waitFor({ state: 'hidden' });
+        assert.equal(writes, 1, 'Submitting a bookmark twice while saving sends one write');
+      } finally {
+        page.off('request', countWrites);
+      }
     };
     if (process.env.BOOKMARK_METADATA_LIVE_URL) {
       await open(); await target().fill(process.env.BOOKMARK_METADATA_LIVE_URL);
@@ -202,8 +215,12 @@ async function main() {
     releaseOld(); await pause(150); assert.equal(await title().inputValue(), '新网站');
     pass('changing URL cancels old results and accepts the latest response');
     await target().fill('https://example.com/failure'); await icon().fill('保');
-    await titleButton().click(); await page.getByText('网站暂时无法读取', { exact: true }).waitFor();
+    await titleButton().click();
+    const failure = page.getByRole('dialog', { name: '请求失败', exact: true });
+    await failure.getByText('网站暂时无法读取', { exact: true }).waitFor();
     assert.equal(await title().inputValue(), '新网站'); assert.equal(await icon().inputValue(), '保');
+    await failure.getByRole('button', { name: '知道了', exact: true }).click();
+    await failure.waitFor({ state: 'hidden' });
     await target().fill('https://example.com/slow-close'); await titleButton().click(); await until(() => !!pendingRelease, 'Close request missing');
     const releaseClosed = pendingRelease; pendingRelease = undefined; await cancel(); await open(); releaseClosed(); await pause(150);
     assert.equal(await title().inputValue(), ''); assert.equal(await icon().inputValue(), '');

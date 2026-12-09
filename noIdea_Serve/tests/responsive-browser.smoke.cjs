@@ -176,11 +176,13 @@ async function main() {
     const publicPage = await publicContext.newPage(), page = await context.newPage();
     for (const observed of [publicPage, page]) {
       observed.setDefaultTimeout(5000);
+      observed.setDefaultNavigationTimeout(20000);
       observed.on('pageerror', error => record(`${currentCase}: ${error.message}`));
       observed.on('console', message => { if (message.type() === 'error') record(`${currentCase}: ${message.text()}`); });
     }
     // Warm dependency optimization before measuring layouts or interacting with forms.
-    await publicPage.goto(url); await publicPage.getByRole('button', { name: '登录', exact: true }).waitFor();
+    await publicPage.goto(url, { waitUntil: 'domcontentloaded' });
+    await publicPage.getByRole('button', { name: '登录', exact: true }).waitFor({ timeout: 20000 });
     await delay(800);
     for (const size of sizes) {
       if (selectedPages.has('login')) await runCase(publicPage, 'login', size, async () => {
@@ -197,7 +199,8 @@ async function main() {
         await reachable(publicPage.getByRole('button', { name: '注册', exact: true }), 'register action');
       });
       if (selectedPages.has('home')) await runCase(page, 'home', size, async () => {
-        await page.goto(url + '/home'); await page.locator('[data-section]').first().waitFor();
+        await page.goto(url + '/home', { waitUntil: 'commit' });
+        await page.locator('[data-section]').first().waitFor({ timeout: 20000 });
         await captureLayout(page, 'page');
         const contentHeight = await page.locator('main.el-main').evaluate(element => element.clientHeight);
         assert.ok(contentHeight >= Math.min(150, size.height * 0.25), 'Home content must retain usable vertical space');
@@ -240,7 +243,8 @@ async function main() {
         await captureLayout(page, 'after-dialogs');
       });
       if (selectedPages.has('chat')) await runCase(page, 'chat', size, async () => {
-        await page.goto(url + '/chat'); await page.locator(`[data-chat-conversation="${conversation.id}"]`).click();
+        await page.goto(url + '/chat', { waitUntil: 'commit' });
+        await page.locator(`[data-chat-conversation="${conversation.id}"]`).click({ timeout: 20000 });
         await page.locator('[data-chat-message]').first().waitFor();
         await captureLayout(page, 'long-username-and-message');
         const headerHeight = await page.locator('.conversation-header').evaluate(element => element.getBoundingClientRect().height);

@@ -74,7 +74,11 @@ export function configureAuth(client: AxiosInstance, onExpiredSession?: () => vo
         onExpiredSession?.();
         clearLogin();
         // Reloading clears any in-memory data from the previous account.
-        if (window.location.pathname !== '/') window.location.assign('/');
+        const { pathname, search, hash } = window.location;
+        if (pathname !== '/') {
+          const query = new URLSearchParams({ redirect: pathname + search + hash });
+          window.location.assign(`/?${query}`);
+        }
       }
       return Promise.reject(error);
     },

@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 
 module.exports = async (page, label) => {
   const table = page.getByRole('table', { name: label, exact: true });
-  assert.equal(await table.getByRole('columnheader').count(), label === '待办列表' ? 7 : 6);
+  assert.equal(await table.getByRole('columnheader').count(), 7);
   assert.equal(await table.getByRole('columnheader').last().textContent(), '操作');
   const scroller = page.locator('.app-table-scroll');
   await table.locator('tbody tr').first().scrollIntoViewIfNeeded();

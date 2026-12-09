@@ -11,6 +11,11 @@ test('报告日期按日历校验，周报在跨月跨年时仍归入周一至�
 test('报告只接受支持的字段、真实日期和有内容的完成工作', () => {
   const input = { type: 'daily', date: '2026-10-29', accomplishments: ' 完成联调\n修复问题 ', plans: ' 验证 ', blockers: '' };
   assert.deepEqual(validateInput(input), { type: 'daily', period_start: '2026-10-29', period_end: '2026-10-29', accomplishments: '完成联调\n修复问题', plans: '验证', blockers: '' });
+  const details = '  接口验证\n  复核布局  ';
+  assert.equal(validateInput({ ...input, details }).details, details);
+  for (const invalidDetails of [{}, '字'.repeat(10001), '\0']) {
+    assert.throws(() => validateInput({ ...input, details: invalidDetails }), { status: 400 });
+  }
   for (const body of [null, [], {}, { ...input, type: 'monthly' }, { ...input, accomplishments: '' }, { ...input, accomplishments: 'a'.repeat(10001) }, { ...input, plans: '\0' }, { ...input, blockers: {} }, { ...input, user_id: 2 }, { ...input, id: 3 }, { ...input, updated_at: '2026-10-01' }]) assert.throws(() => validateInput(body), { status: 400 });
 });
 test('报告筛选校验区间顺序、类型、关键词与分页，不接受数组', () => {

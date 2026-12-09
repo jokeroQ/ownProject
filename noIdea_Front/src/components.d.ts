@@ -36,6 +36,7 @@ declare module 'vue' {
     ElPopconfirm: typeof import('element-plus/es')['ElPopconfirm']
     ElPopover: typeof import('element-plus/es')['ElPopover']
     ElSelect: typeof import('element-plus/es')['ElSelect']
+    ElSelectV2: typeof import('element-plus/es')['ElSelectV2']
     ElSwitch: typeof import('element-plus/es')['ElSwitch']
     ElTooltip: typeof import('element-plus/es')['ElTooltip']
     FeatureAccessHint: typeof import('./components/permissions/FeatureAccessHint.vue')['default']
@@ -60,6 +61,7 @@ declare module 'vue' {
     Register: typeof import('./components/login/register.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    TableCellText: typeof import('./components/tables/TableCellText.vue')['default']
     ThemeSettings: typeof import('./components/theme/ThemeSettings.vue')['default']
   }
   export interface ComponentCustomProperties {

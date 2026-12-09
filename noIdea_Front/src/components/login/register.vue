@@ -8,6 +8,7 @@
       circle
       aria-label="返回登录"
       title="返回登录"
+      :disabled="submitting"
       @click="goBack"
     />
     <p class="app-auth-intro">让常用网址与灵感，各有其所</p>
@@ -18,6 +19,7 @@
         label-width="calc(var(--app-form-label-width) + var(--app-form-column-gap))"
         label-position="right"
         :model="formLabelAlign"
+        :disabled="submitting"
         @submit.prevent="onSubmit"
       >
         <el-form-item label="用户名">
@@ -30,7 +32,7 @@
           <el-input v-model="formLabelAlign.email" />
         </el-form-item>
         <div class="app-auth-actions">
-          <el-button type="primary" native-type="submit">注册</el-button>
+          <el-button type="primary" native-type="submit" :loading="submitting">注册</el-button>
         </div>
       </el-form>
     </section>
@@ -39,12 +41,14 @@
 
 <script lang="ts" setup>
 defineOptions({ name: 'RegisterPage' });
-import { reactive } from 'vue';
+import { reactive, ref } from 'vue';
 import { Back } from '@element-plus/icons-vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { postRequest } from '../../utils/httpService';
 import { showErrorMessage } from '@/utils/errors';
 const router = useRouter();
+const route = useRoute();
+const submitting = ref(false);
 const formLabelAlign = reactive({
   username: '',
   password: '',
@@ -57,18 +61,22 @@ interface User {
 }
 //提交注册
 const onSubmit = async () => {
+  if (submitting.value) return;
+  submitting.value = true;
   try {
     await postRequest<User>('/users/register', formLabelAlign);
     ElMessage({
       message: '注册成功',
       type: 'success',
     });
-    router.push('/');
+    await goBack();
   } catch (error) {
     showErrorMessage(error, '注册失败');
+  } finally {
+    submitting.value = false;
   }
 };
 const goBack = () => {
-  router.go(-1);
+  return router.replace({ name: 'login', query: { redirect: route.query.redirect } });
 };
 </script>

@@ -1,4 +1,9 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
+import {
+  createRouter,
+  createWebHistory,
+  type RouteLocationRaw,
+  type RouteRecordRaw,
+} from 'vue-router';
 
 import homeRoutes from './modules/home';
 import { getToken, updateCurrentUser, type CurrentUser } from '@/utils/auth';
@@ -23,6 +28,14 @@ const router = createRouter({
   history: createWebHistory(),
   routes,
 });
+
+export function loginDestination(redirect: unknown): RouteLocationRaw {
+  if (typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')) {
+    const target = router.resolve(redirect);
+    if (target.meta.requiresAuth) return target.fullPath;
+  }
+  return { name: 'home' };
+}
 
 router.beforeEach(async (to) => {
   const needsCheck = to.meta.requiresAuth || (to.name === 'login' && getToken());
@@ -49,7 +62,7 @@ router.beforeEach(async (to) => {
   }
 
   if (to.name === 'login' && isLoggedIn) {
-    return { name: 'home' };
+    return loginDestination(to.query.redirect);
   }
 
   if (

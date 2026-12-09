@@ -4,6 +4,14 @@ const matches = value => typeof value === 'string' && value.split(/[?#]/)[0] ===
 async function migrateReports() {
   await sequelize.authenticate();
   await UserReport.sync();
+  const schema = sequelize.getQueryInterface();
+  if (!(await schema.describeTable(UserReport.tableName)).details) {
+    try {
+      await schema.addColumn(UserReport.tableName, 'details', UserReport.rawAttributes.details);
+    } catch (error) {
+      if (error.original?.code !== 'ER_DUP_FIELDNAME') throw error;
+    }
+  }
   const result = await sequelize.transaction(async transaction => {
     const template = await BookmarkTemplate.findByPk(1, { transaction, lock: transaction.LOCK.UPDATE });
     if (!template) throw new Error('请先执行 npm run migrate:user-data');

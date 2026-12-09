@@ -7,9 +7,12 @@ function validateFormat(value = 'csv') {
   if (typeof value !== 'string' || !Object.hasOwn(FORMATS, value)) throw Object.assign(new Error('导出格式仅支持 Excel、Word 或 CSV'), { status: 400 });
   return value;
 }
-const headers = ['类型', '开始日期', '结束日期', '完成工作', '后续计划', '问题备注', '最后更新（北京时间）'];
+const headers = ['类型', '开始日期', '结束日期', '完成工作', '后续计划', '问题备注', '最后更新（北京时间）', '细节'];
 const updatedFormatter = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-const reportValues = row => [row.type === 'daily' ? '日报' : '周报', row.period_start, row.period_end, row.accomplishments, row.plans, row.blockers, updatedFormatter.format(new Date(row.updated_at))];
+const reportValues = row => [
+  row.type === 'daily' ? '日报' : '周报', row.period_start, row.period_end,
+  row.accomplishments, row.plans, row.blockers, updatedFormatter.format(new Date(row.updated_at)), row.details ?? '',
+];
 function csvCell(value) {
   let text = String(value ?? '');
   if (/^[\s\uFEFF]*[=+\-@]/u.test(text)) text = "'" + text;
@@ -24,11 +27,11 @@ async function toXlsx(rows) {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'noIdea'; workbook.title = '工作报告';
   const sheet = workbook.addWorksheet('工作报告', { views: [{ state: 'frozen', ySplit: 1 }] });
-  sheet.columns = [9, 14, 14, 54, 42, 42, 26].map(width => ({ width }));
+  sheet.columns = [9, 14, 14, 54, 42, 42, 26, 54].map(width => ({ width }));
   sheet.addRows([headers, ...rows.map(reportValues)]);
-  sheet.autoFilter = `A1:G${rows.length + 1}`;
+  sheet.autoFilter = `A1:H${rows.length + 1}`;
   sheet.eachRow((row, index) => {
-    row.height = index === 1 ? 26 : Math.min(150, Math.max(36, ...[4, 5, 6].map(column => {
+    row.height = index === 1 ? 26 : Math.min(150, Math.max(36, ...[4, 5, 6, 8].map(column => {
       const text = String(row.getCell(column).value || '');
       return text.split(/\r\n|\r|\n/).reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 25)), 0) * 16;
     })));
@@ -65,7 +68,8 @@ async function toDocx(rows, query) {
     children.push(new Paragraph({ text: `最后更新：${updatedFormatter.format(new Date(row.updated_at))}（北京时间）`, keepNext: true, spacing: { after: 120 } }));
     children.push(new Table({
       width: { size: 9638, type: WidthType.DXA }, columnWidths: [1440, 8198], layout: TableLayoutType.FIXED,
-      rows: [['完成工作', row.accomplishments], ['后续计划', row.plans], ['问题备注', row.blockers]].map(([label, text]) => new TableRow({ children: [cell(label, true), cell(text)], cantSplit: false })),
+      rows: [['完成工作', row.accomplishments], ['细节', row.details], ['后续计划', row.plans], ['问题备注', row.blockers]]
+        .map(([label, text]) => new TableRow({ children: [cell(label, true), cell(text)], cantSplit: false })),
     }));
   }
   const document = new Document({

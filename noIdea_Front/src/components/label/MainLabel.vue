@@ -67,11 +67,15 @@
       class="bookmark-edit-dialog"
       :title="dialogType == 'add' ? '添加标签' : '编辑标签'"
       width="500"
+      :close-on-click-modal="!savingBookmark"
+      :close-on-press-escape="!savingBookmark"
+      :show-close="!savingBookmark"
     >
       <el-form
         class="app-form"
         label-width="calc(var(--app-form-label-width) + var(--app-form-column-gap))"
         label-position="right"
+        :disabled="savingBookmark"
       >
         <el-form-item label="目标网址">
           <el-input
@@ -114,8 +118,13 @@
       </el-form>
       <template #footer>
         <div class="dialog-footer">
-          <el-button @click="dialogVisible = false">取消</el-button>
-          <el-button type="primary" :disabled="titleLoading || iconLoading" @click="confirmLabel">
+          <el-button :disabled="savingBookmark" @click="dialogVisible = false">取消</el-button>
+          <el-button
+            type="primary"
+            :loading="savingBookmark"
+            :disabled="titleLoading || iconLoading"
+            @click="confirmLabel"
+          >
             确认
           </el-button>
         </div>
@@ -132,7 +141,11 @@ import type { Bookmark } from '@/utils/types';
 import { showErrorMessage } from '@/utils/errors';
 import { addsubMenuItem, deletesubMenuItem, updatesubMenuItem } from '@/api/menuApi/menu';
 import { fetchWebsiteMetadata, type WebsiteMetadata } from '@/api/bookmarkMetadata';
-import { bookmarkInitial, resolveBookmarkTarget } from '@/utils/bookmarkMetadata';
+import {
+  bookmarkInitial,
+  resolveBookmarkLink,
+  resolveBookmarkTarget,
+} from '@/utils/bookmarkMetadata';
 const props = defineProps<{
   editMode: boolean;
   activeLists: Bookmark[];
@@ -161,18 +174,24 @@ function clickCard(item: Bookmark) {
 }
 const dialogType = ref();
 const linkTo = (targetUrl: string) => {
-  if (targetUrl.startsWith('/') && !targetUrl.startsWith('//')) {
-    const destination = router.resolve(targetUrl);
-    router.push({
-      path: destination.path,
-      query: { ...destination.query, fromCategory: props.activeTab },
-      hash: destination.hash,
-    });
-  } else {
-    window.open(targetUrl, '_blank');
+  const target = resolveBookmarkLink(targetUrl, window.location.origin);
+  if (!target) {
+    ElMessage.warning('书签地址无效，请编辑后重试');
+    return;
   }
+  const destination = target.internal ? router.resolve(target.href) : undefined;
+  if (!destination?.matched.length) {
+    window.open(target.href, target.internal ? '_self' : '_blank', 'noopener,noreferrer');
+    return;
+  }
+  void router.push({
+    path: destination.path,
+    query: { ...destination.query, fromCategory: props.activeTab },
+    hash: destination.hash,
+  });
 };
 const dialogVisible = ref<boolean>(false);
+const savingBookmark = ref(false);
 
 const hoverIndex = ref<number | null>(null);
 
@@ -391,26 +410,21 @@ const editSubMenus = async () => {
 
 //添加或修改标签
 const confirmLabel = async () => {
-  if (titleLoading.value || iconLoading.value) return;
-  if (formData.targetUrl && formData.title) {
-    // let len = initData.value.filter((i) => i.id == formData.id).length;
-    if (dialogType.value == 'update') {
-      try {
-        await editSubMenus();
-        dialogVisible.value = false;
-      } catch (error) {
-        showErrorMessage(error, '更新失败');
-      }
-    } else {
-      try {
-        await addSubMenus();
-        dialogVisible.value = false;
-      } catch (error) {
-        showErrorMessage(error, '添加失败');
-      }
-    }
-  } else {
+  if (savingBookmark.value || titleLoading.value || iconLoading.value) return;
+  if (!formData.targetUrl.trim() || !formData.title.trim()) {
     ElMessage.warning('请填写网址和书签名称');
+    return;
+  }
+  const updating = dialogType.value === 'update';
+  savingBookmark.value = true;
+  try {
+    if (updating) await editSubMenus();
+    else await addSubMenus();
+    dialogVisible.value = false;
+  } catch (error) {
+    showErrorMessage(error, updating ? '更新失败' : '添加失败');
+  } finally {
+    savingBookmark.value = false;
   }
 };
 

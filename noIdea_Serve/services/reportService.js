@@ -2,6 +2,8 @@ const { Op, fn, col, where } = require('sequelize');
 const { User, UserReport, sequelize } = require('../models');
 const { validateFormat, toCsv, buildExport } = require('./reportExports');
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
+const textFields = ['accomplishments', 'details', 'plans', 'blockers'];
+const inputFields = ['type', 'date', ...textFields];
 function validateDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value < '1900-01-01' || value > '2100-12-31') fail('日期应在1900–2100年之间');
   const date = new Date(value + 'T00:00:00Z');
@@ -17,13 +19,14 @@ function period(type, value) {
   return { period_start: start, period_end: date.toISOString().slice(0, 10) };
 }
 function validateInput(body) {
-  const fields = ['type', 'date', 'accomplishments', 'plans', 'blockers'];
-  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !fields.includes(key))) fail('报告信息格式不正确');
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !inputFields.includes(key))) fail('报告信息格式不正确');
   const values = { type: body.type, ...period(body.type, body.date) };
-  for (const field of ['accomplishments', 'plans', 'blockers']) {
+  for (const field of textFields) {
+    // Older clients may omit details when editing an existing report.
+    if (field === 'details' && !Object.hasOwn(body, field)) continue;
     const text = body[field] ?? '';
     if (typeof text !== 'string' || text.length > 10000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)) fail('每项内容最多10000个字符，不能含控制字符');
-    values[field] = text.trim();
+    values[field] = field === 'details' ? text : text.trim();
   }
   if (!values.accomplishments) fail('请填写完成工作');
   return values;
@@ -47,10 +50,14 @@ function conditions(userId, query) {
   // Include a weekly report whenever its Monday–Sunday interval overlaps the selected range.
   if (query.from) rules.push({ period_end: { [Op.gte]: query.from } });
   if (query.to) rules.push({ period_start: { [Op.lte]: query.to } });
-  if (query.keyword) rules.push({ [Op.or]: ['accomplishments', 'plans', 'blockers'].map(field => where(fn('LOCATE', query.keyword, col(field)), { [Op.gt]: 0 })) });
+  if (query.keyword) rules.push({ [Op.or]: textFields.map(field => where(fn('LOCATE', query.keyword, col(field)), { [Op.gt]: 0 })) });
   return { [Op.and]: rules };
 }
-const publicReport = row => ({ id: row.id, type: row.type, startDate: row.period_start, endDate: row.period_end, accomplishments: row.accomplishments, plans: row.plans, blockers: row.blockers, createdAt: row.created_at, updatedAt: row.updated_at });
+const publicReport = row => ({
+  id: row.id, type: row.type, startDate: row.period_start, endDate: row.period_end,
+  accomplishments: row.accomplishments, details: row.details ?? '', plans: row.plans, blockers: row.blockers,
+  createdAt: row.created_at, updatedAt: row.updated_at,
+});
 const order = [['period_start', 'DESC'], ['id', 'DESC']];
 exports.list = async (userId, input) => {
   const query = validateQuery(input), pageSize = 20;

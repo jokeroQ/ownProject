@@ -6,7 +6,7 @@ const { requireAuth, requireAdmin, requireFeature } = require('./middleware/auth
 const { attachChatSocket } = require('./realtime/chatSocket');
 const app = express();
 app.use(cors());
-app.use('/api/flowchart', express.json({ limit: '256kb' }));
+app.use(['/api/flowchart', '/api/reports'], express.json({ limit: '256kb' }));
 app.use(express.json());
 app.use('/api/users', require('./routes/userRoutes'));
 app.use('/api/admin/users', requireAuth, requireAdmin, require('./routes/adminUserRoutes'));

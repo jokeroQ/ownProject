@@ -14,6 +14,8 @@ This template should help get you started developing with Vue 3 and TypeScript i
 
 在此目录执行 `npm ci` 安装依赖，然后运行 `npm run dev`。也支持使用仓库中的 pnpm 锁文件执行 `pnpm install --frozen-lockfile`；请选择其中一种方式安装，不要混用 node_modules。
 
+后端在 `noIdea_Serve` 目录运行。已有数据库升级到当前版本时，先配置连接并执行 `npm run migrate:all`，再运行 `npm run dev` 或 `npm start`。首次升级旧库的前置条件见 [数据库升级说明](../noIdea_Serve/USER_DATA_SETUP.md#从现有数据库升级)。
+
 - `npm run check`：执行 TypeScript、ESLint 和格式检查。
 - `npm run build`：执行类型检查并打包前端。
 - `npm run format`：统一前端源码格式。
@@ -42,6 +44,3 @@ VS Code 安装仓库推荐的 Vue - Official、ESLint 和 Prettier 扩展，禁�
 普通操作按钮统一为32px高，尺寸由 `global-theme.css` 中的 `--app-button-height` 与 `--app-button-padding` 控制。纯图标按钮沿用 `app-icon-button` 公共样式，无边框和底色，悬停时改变图标颜色。用户管理的返回、编辑、重置密码和翻页图标保留32px点击区域、悬停提示与无障碍名称。
 
 在后端目录运行 `npm run test:ui-browser`，沿用上述浏览器路径配置，检查浅色和深色主题下的桌面、手机、小屏幕与横屏弹出控件。测试使用随机独立数据库并自动清理，检查边界、标题对齐、按钮高度与横向溢出；可通过 `THEME_SETTINGS_ARTIFACT_DIR` 保存报告和截图。
-
-可用登录密码
-cara/cara

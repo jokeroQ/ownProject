@@ -23,13 +23,26 @@ test('工作报告：隔离 MySQL 迁移、登录归属、归档、筛选与完�
     await require('../migrations/user-data')();
     const migration = require('../migrations/reports');
     const menusBefore = (await Menu.findAll()).map(row => row.get({ plain: true })), bookmarksBefore = (await MenuList.findAll()).map(row => row.get({ plain: true }));
-    await t.test('迁移追加功能入口，重复运行不更改旧分类书签', async () => {
+    await t.test('旧表追加细节列，重复运行保留已有报告和入口', async () => {
+      const schema = sequelize.getQueryInterface();
+      const legacyColumns = { ...UserReport.getAttributes() };
+      delete legacyColumns.details;
+      await schema.createTable(UserReport.tableName, legacyColumns);
+      const legacy = {
+        id: 1, user_id: (await User.findOne({ where: { username: 'cara' } })).id,
+        type: 'daily', period_start: '2026-09-01', period_end: '2026-09-01',
+        accomplishments: '已有报告全文', plans: '已有计划', blockers: '已有备注',
+        created_at: new Date('2026-09-01T02:00:00.000Z'), updated_at: new Date('2026-09-01T03:00:00.000Z'),
+      };
+      await schema.bulkInsert(UserReport.tableName, [legacy]);
       assert.equal((await migration()).added, 1);
       assert.equal((await migration()).added, 0);
-      assert.equal(await UserReport.count(), 0);
+      assert.ok((await schema.describeTable(UserReport.tableName)).details.allowNull);
+      assert.deepEqual((await UserReport.findByPk(legacy.id)).get({ plain: true }), { ...legacy, details: null });
       for (const menu of menusBefore) assert.deepEqual((await Menu.findByPk(menu.id)).get({ plain: true }), menu);
       for (const bookmark of bookmarksBefore) assert.deepEqual((await MenuList.findByPk(bookmark.id)).get({ plain: true }), bookmark);
       assert.ok((await BookmarkTemplate.findByPk(1)).content.some(category => category.bookmarks.some(item => item.targetUrl === '/reports')));
+      await UserReport.destroy({ where: { id: legacy.id } });
     });
     server = await new Promise(resolve => { const started = require('../app').app.listen(0, '127.0.0.1', () => resolve(started)); });
     const api = `http://127.0.0.1:${server.address().port}/api`;
@@ -43,6 +56,8 @@ test('工作报告：隔离 MySQL 迁移、登录归属、归档、筛选与完�
     assert.equal((await request('POST', '/users/register', null, { username: 'report-bob', password, email: 'report-bob@example.test' })).status, 201);
     const bobToken = await login('report-bob');
     const dailyInput = { type: 'daily', date: '2026-10-29', accomplishments: '完成100%_接口\n中文,"引号"', plans: '=SUM(1,2)', blockers: '无' };
+    const dailyDetails = '  专属联调记录\n保留缩进与末尾空格  ';
+    const weeklyDetails = '周报专属细节\n核对完整导出';
     let daily, weekly;
     await t.test('匿名请求被拒绝，入口随新用户模板继承，字段验证失败无数据写入', async () => {
       assert.ok((await request('GET', '/menu/getMenus', bobToken)).body.data.some(menu => menu.menuLists.some(item => item.targetUrl === '/reports')));
@@ -52,15 +67,28 @@ test('工作报告：隔离 MySQL 迁移、登录归属、归档、筛选与完�
       assert.equal(await UserReport.count(), 0);
     });
     await t.test('日报持久化、并发重复409、周报按周一归档，同日两种报告独立', async () => {
-      const results = await Promise.all([request('POST', '/reports', caraToken, dailyInput), request('POST', '/reports', caraToken, dailyInput)]);
+      const input = { ...dailyInput, details: dailyDetails };
+      const results = await Promise.all([request('POST', '/reports', caraToken, input), request('POST', '/reports', caraToken, input)]);
       assert.deepEqual(results.map(result => result.status).sort(), [201, 409]);
       daily = results.find(result => result.status === 201).body.data;
-      const result = await request('POST', '/reports', caraToken, { ...dailyInput, type: 'weekly', date: '2026-11-01', accomplishments: '本周总结' });
+      assert.equal(daily.details, dailyDetails);
+      const result = await request('POST', '/reports', caraToken, { ...dailyInput, type: 'weekly', date: '2026-11-01', accomplishments: '本周总结', details: weeklyDetails });
       assert.equal(result.status, 201); weekly = result.body.data;
       assert.equal(weekly.startDate, '2026-10-26'); assert.equal(weekly.endDate, '2026-11-01');
       assert.equal((await request('POST', '/reports', caraToken, { ...dailyInput, type: 'weekly', date: '2026-10-28' })).status, 409);
       assert.equal((await request('GET', '/reports', caraToken)).body.data.total, 2);
       assert.equal((await request('GET', '/reports?keyword=100%25_', caraToken)).body.data.total, 1);
+      const found = (await request('GET', '/reports?keyword=' + encodeURIComponent('专属联调记录'), caraToken)).body.data;
+      assert.equal(found.total, 1);
+      assert.equal(found.items[0].details, dailyDetails);
+    });
+    await t.test('四个正文字段达到字符上限时仍可保存', async () => {
+      const text = '字'.repeat(10000);
+      const input = { type: 'daily', date: '2026-10-23', accomplishments: text, plans: text, blockers: text, details: text };
+      const result = await request('POST', '/reports', caraToken, input);
+      assert.equal(result.status, 201);
+      assert.equal(result.body.data.details, text);
+      assert.equal((await request('DELETE', `/reports/${result.body.data.id}`, caraToken)).status, 200);
     });
     await t.test('账号隔离覆盖读取、修改、删除和导出，导出必须指定完整区间', async () => {
       assert.equal((await request('GET', '/reports', bobToken)).body.data.total, 0);
@@ -74,6 +102,7 @@ test('工作报告：隔离 MySQL 迁移、登录归属、归档、筛选与完�
       const result = await request('PUT', `/reports/${daily.id}`, caraToken, { ...dailyInput, plans: '后续验证' });
       assert.equal(result.status, 200); assert.equal(result.body.data.plans, '后续验证');
       assert.equal(result.body.data.accomplishments, dailyInput.accomplishments);
+      assert.equal(result.body.data.details, dailyDetails);
       assert.equal((await request('PUT', `/reports/${daily.id}`, caraToken, { ...dailyInput, type: 'weekly' })).status, 409);
       assert.equal((await UserReport.findByPk(daily.id)).type, 'daily');
       assert.equal((await request('GET', '/reports?from=2026-10-30&to=2026-10-30', caraToken)).body.data.total, 1);
@@ -93,6 +122,7 @@ test('工作报告：隔离 MySQL 迁移、登录归属、归档、筛选与完�
       const csv = bytes.toString('utf8');
       for (let index = 0; index < 22; index++) assert.ok(csv.includes(`"九月记录${index}"`));
       assert.ok(csv.includes('完成100%_接口\n中文,""引号""'));
+      assert.ok(csv.includes(dailyDetails));
       assert.ok(csv.includes('"\'=SUM(1,2)"')); // The weekly report retained its formula-like plan as text.
       const filtered = await fetch(api + '/reports/export?type=weekly&from=2026-10-30&to=2026-10-30', { headers: { Authorization: `Bearer ${caraToken}` } });
       assert.ok((await filtered.text()).includes('本周总结'));
@@ -106,8 +136,8 @@ test('工作报告：隔离 MySQL 迁移、登录归属、归档、筛选与完�
         assert.equal(response.status, 200); assert.ok(response.headers.get('content-type').includes(mime)); assert.ok(response.headers.get('content-disposition').includes(`work-reports.${format}`)); assert.match(response.headers.get('cache-control'), /no-store/);
         const content = Buffer.from(await response.arrayBuffer());
         if (format === 'xlsx') {
-          const values = sheetRows(await readWorkbook(content)); assert.equal(values.length, 2); assert.equal(values[1][0], '周报'); assert.equal(values[1][3], '本周总结'); assert.equal(values[1][4], '=SUM(1,2)');
-        } else { const xml = await readDocument(content); assert.ok(xml.includes('本周总结')); assert.ok(!xml.includes('九月记录')); }
+          const values = sheetRows(await readWorkbook(content)); assert.equal(values.length, 2); assert.equal(values[1][0], '周报'); assert.equal(values[1][3], '本周总结'); assert.equal(values[1][4], '=SUM(1,2)'); assert.equal(values[1][7], weeklyDetails);
+        } else { const xml = await readDocument(content); assert.ok(xml.includes('本周总结')); assert.ok(xml.includes('周报专属细节')); assert.ok(!xml.includes('九月记录')); }
       }
       for (const format of ['pdf', 'constructor', 'xlsx&format=docx']) assert.equal((await request('GET', `/reports/export?from=2026-10-01&to=2026-11-01&format=${format}`, caraToken)).status, 400);
     });

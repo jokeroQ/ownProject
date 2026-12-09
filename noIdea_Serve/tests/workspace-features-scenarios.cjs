@@ -128,8 +128,36 @@ module.exports = async ({ page, api, artifacts }) => {
   await page.getByRole('button', { name: '编辑选项', exact: true }).waitFor();
   await page.waitForFunction(() => !document.querySelector('[data-dinner-spin]')?.disabled);
   assert.equal(await page.locator('.dinner-options li').count(), 8);
+  const wheelSectorPaths = 'path[fill]:not([fill="none"])';
+  const wheelPaths = '.dinner-wheel svg ' + wheelSectorPaths;
+  const wheelLabels = page.locator('.dinner-wheel svg text');
+  const wheelLabelLines = page.locator('.dinner-wheel svg path[fill="none"][stroke], .dinner-wheel svg polyline');
+  const showNames = page.getByRole('switch', { name: '显示选项名称', exact: true });
+  async function assertWheelNamesInside(names) {
+    await page.waitForFunction(count => document.querySelectorAll('.dinner-wheel svg text').length === count, names.length);
+    assert.deepEqual((await wheelLabels.allTextContents()).sort(), [...names].sort());
+    assert.equal(await wheelLabelLines.count(), 0);
+    assert.ok(await page.locator('.dinner-wheel svg').evaluate((svg, { names, wheelSectorPaths }) => {
+      const sectors = svg.querySelectorAll(wheelSectorPaths);
+      return [...svg.querySelectorAll('text')].every(label => {
+        const sector = sectors[names.indexOf(label.textContent)];
+        const labelToSector = sector.getCTM().inverse().multiply(label.getCTM());
+        const box = label.getBBox();
+        return [box.x, box.x + box.width].every(x => [box.y, box.y + box.height].every(y =>
+          sector.isPointInFill(new DOMPoint(x, y).matrixTransform(labelToSector))));
+      });
+    }, { names, wheelSectorPaths }), 'Every full label fits within its own sector');
+  }
+  const defaultNames = await page.locator('.dinner-options li > span:first-of-type').allTextContents();
+  await assertWheelNamesInside(defaultNames);
+  const sectorGeometry = await page.locator(wheelPaths).evaluateAll(paths => paths.map(sector => sector.getAttribute('d')));
+  await page.locator('.wheel-names-switch .el-switch__core').click();
+  await wheelLabels.first().waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.locator(wheelPaths).evaluateAll(paths => paths.map(sector => sector.getAttribute('d'))), sectorGeometry);
+  await page.locator('.wheel-names-switch .el-switch__core').click();
+  await assertWheelNamesInside(defaultNames);
   await page.getByRole('button', { name: '编辑选项', exact: true }).click();
-  dialog = page.getByRole('dialog', { name: '编辑晚餐选项', exact: true });
+  dialog = page.getByRole('dialog', { name: '编辑晚餐方案', exact: true });
   await dialog.getByRole('textbox', { name: '选项 1', exact: true }).fill('不保存');
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   assert.equal((await request('GET', '/dinner')).options[0], '火锅');
@@ -138,21 +166,225 @@ module.exports = async ({ page, api, artifacts }) => {
   await dialog.getByRole('textbox', { name: '选项 1', exact: true }).fill('咖喱饭');
   await dialog.getByRole('textbox', { name: '选项 2', exact: true }).fill('番茄面');
   await dialog.getByRole('button', { name: '添加选项', exact: true }).click();
-  await dialog.getByRole('textbox', { name: '选项 3', exact: true }).fill('寿司');
-  await dialog.getByRole('button', { name: '保存选项', exact: true }).click();
+  await dialog.getByRole('textbox', { name: '选项 1', exact: true }).fill('寿司');
+  await dialog.getByRole('button', { name: '保存方案', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   await page.reload();
   await page.waitForFunction(() => document.querySelectorAll('.dinner-options li').length === 3 && !document.querySelector('[data-dinner-spin]')?.disabled);
   await page.locator('[data-dinner-spin]').click();
   assert.ok(await page.locator('[data-dinner-spin]').isDisabled());
   assert.ok(await page.getByRole('button', { name: '编辑选项', exact: true }).isDisabled());
-  await page.waitForFunction(() => document.querySelector('.dinner-options .chosen'), undefined, { timeout: 8000 });
-  const geometry = await page.evaluate(() => { const index = [...document.querySelectorAll('.dinner-options li')].findIndex(item => item.classList.contains('chosen')); const rotation = Number(document.querySelector('.dinner-wheel').style.transform.match(/rotate\(([^d]+)/)[1]); return { index, rotation }; });
-  assert.ok(Math.abs((geometry.rotation + (geometry.index + .5) * 120) % 360) < .01, 'Pointer matches selected food');
+  assert.ok(await showNames.isDisabled());
+  await wheelLabels.first().waitFor({ state: 'hidden' });
+  async function assertWheelResult(optionCount) {
+    const chosen = page.locator('.dinner-options .chosen > span:first-of-type');
+    const name = await chosen.textContent({ timeout: 8000 });
+    assert.equal(await page.locator(wheelPaths).count(), optionCount);
+    const pointer = await page.locator('.wheel-pointer').boundingBox();
+    await page.mouse.move(pointer.x + pointer.width / 2, pointer.y + pointer.height);
+    const tooltip = page.locator('.dinner-wheel-tip');
+    await tooltip.waitFor({ timeout: 7000 });
+    assert.equal(await tooltip.textContent(), name, 'The sector under the pointer has the winning name');
+    await page.mouse.move(2, 2);
+    return page.locator('.dinner-options li').evaluateAll(items => items.findIndex(item => item.classList.contains('chosen')));
+  }
+  await assertWheelResult(3);
+  await assertWheelNamesInside(['寿司', '咖喱饭', '番茄面']);
   assert.equal((await request('GET', '/dinner', undefined, bob)).options.length, 8);
   await request('PUT', '/dinner', { options: ['重复', '重复'] }, token, 400);
   console.log('PASS: 转盘选项增删改、取消编辑、刷新保留、旋转锁定、结果与指针对齐及账号隔离');
-  const screenshot = async name => { if (artifacts) { fs.mkdirSync(artifacts, { recursive: true }); await page.screenshot({ path: path.join(artifacts, name + '.png'), fullPage: true }); } };
+
+  const { User, UserPreference } = require('../models');
+  const bobUser = await User.findOne({ where: { username: 'browser-bob' } });
+  await UserPreference.create({ user_id: bobUser.id, tool: 'dinner', content: { options: ['炒面', '西红柿汤'] } });
+  const legacy = await request('GET', '/dinner', undefined, bob);
+  assert.deepEqual(legacy.options, ['炒面', '西红柿汤']);
+  assert.deepEqual(legacy.plans[0].options, [{ label: '炒面', category: '' }, { label: '西红柿汤', category: '' }]);
+  const makePlan = name => ({ name, options: [{ label: '皮蛋粥', category: '早餐' }, { label: '鲜肉包', category: '早餐' }] });
+  await Promise.all(['快捷早餐', '周末早饭'].map(name => request('POST', '/dinner/plans', makePlan(name), alice, 201)));
+  const alicePlans = (await request('GET', '/dinner', undefined, alice)).plans;
+  assert.deepEqual(alicePlans.map(plan => plan.name).sort(), ['默认方案', '快捷早餐', '周末早饭'].sort());
+  const privatePlan = alicePlans.find(plan => plan.name === '快捷早餐');
+  await request('PUT', '/dinner/active-plan', { planId: privatePlan.id }, bob, 404);
+  await request('PUT', `/dinner/plans/${privatePlan.id}`, makePlan('试改'), bob, 404);
+  await request('DELETE', `/dinner/plans/${privatePlan.id}`, undefined, bob, 404);
+  await request('DELETE', '/dinner/plans/default', undefined, bob, 409);
+  await request('POST', '/dinner/plans', makePlan('默认方案'), alice, 409);
+  const invalid = makePlan('试验方案');
+  invalid.options[1].category = '类型'.repeat(7);
+  await request('POST', '/dinner/plans', invalid, alice, 400);
+  await request('PUT', '/dinner', { options: ['鲜肉包', '馄饨'] }, bob);
+  assert.deepEqual((await request('GET', '/dinner', undefined, bob)).options, ['鲜肉包', '馄饨']);
+
+  const planSelect = page.getByRole('combobox', { name: '当前方案', exact: true });
+  const categorySelect = page.getByRole('combobox', { name: '参与类型', exact: true });
+  const optionCategory = index => page.getByRole('combobox', { name: `选项 ${index} 的类型`, exact: true });
+  const spin = page.locator('[data-dinner-spin]');
+  const openSelect = select => page.locator('.el-select').filter({ has: select }).click();
+  const choose = async (select, name) => {
+    await openSelect(select);
+    const option = page.getByRole('option', { name, exact: true });
+    await option.click();
+    await option.waitFor({ state: 'hidden' });
+  };
+  const createCategory = async (select, value) => {
+    await openSelect(select);
+    await select.fill(value);
+    const option = page.getByRole('option', { name: value.trim(), exact: true });
+    await option.waitFor();
+    await select.press('Enter');
+    await option.waitFor({ state: 'hidden' });
+  };
+  const toggleParticipation = async (...names) => {
+    await openSelect(categorySelect);
+    for (const name of names) await page.getByRole('option', { name, exact: true }).click();
+    await categorySelect.press('Escape');
+    await page.getByRole('option', { name: names.at(-1), exact: true }).waitFor({ state: 'hidden' });
+  };
+  const clearParticipation = async () => {
+    const field = page.locator('.el-select').filter({ has: categorySelect });
+    await field.hover();
+    await field.locator('.el-select__clear').click();
+  };
+  await page.getByRole('button', { name: '新建方案', exact: true }).click();
+  dialog = page.getByRole('dialog', { name: '新建晚餐方案', exact: true });
+  await dialog.getByRole('textbox', { name: '方案名称', exact: true }).fill('工作日菜单');
+  await dialog.getByRole('button', { name: '添加选项', exact: true }).click();
+  await dialog.getByRole('button', { name: '添加选项', exact: true }).click();
+  for (const [index, label] of ['卤肉饭', '鸡腿饭', '乌冬面', '披萨'].entries()) {
+    await dialog.getByRole('textbox', { name: `选项 ${index + 1}`, exact: true }).fill(label);
+  }
+  await createCategory(optionCategory(1), ' 便当 ');
+  await choose(optionCategory(2), '便当');
+  await createCategory(optionCategory(3), '外卖');
+  await dialog.getByRole('button', { name: '保存方案', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  const created = await request('GET', '/dinner');
+  const newPlan = created.plans.find(plan => plan.id === created.activePlanId);
+  assert.equal(newPlan.name, '工作日菜单');
+  assert.deepEqual(created.options, ['卤肉饭', '鸡腿饭', '乌冬面', '披萨']);
+  assert.deepEqual(newPlan.options.map(option => option.category), ['便当', '便当', '外卖', '']);
+  await page.reload();
+  await page.getByText('卤肉饭', { exact: true }).last().waitFor();
+  await toggleParticipation('外卖');
+  await page.getByText('至少 2 项才能转动，请切换类型。', { exact: true }).waitFor();
+  assert.equal(await page.locator('.dinner-options li').count(), 1);
+  assert.ok(await spin.isDisabled());
+  await toggleParticipation('便当');
+  assert.deepEqual(await page.locator('.dinner-options li > span:first-of-type').allTextContents(), ['卤肉饭', '鸡腿饭', '乌冬面']);
+  await toggleParticipation('外卖');
+  assert.equal(await page.locator('.dinner-options li').count(), 2);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await spin.click();
+  await page.locator('.dinner-options .chosen').waitFor();
+  assert.match(await page.locator('.dinner-result h2').textContent(), /^(卤肉饭|鸡腿饭)$/);
+  await page.emulateMedia({ reducedMotion: null });
+  await clearParticipation();
+  assert.equal(await page.locator('.dinner-options li').count(), 4);
+  await toggleParticipation('未标类型');
+  assert.deepEqual(await page.locator('.dinner-options li > span:first-of-type').allTextContents(), ['披萨']);
+  await choose(planSelect, '默认方案');
+  await page.locator('.dinner-options').getByText('咖喱饭', { exact: true }).waitFor();
+  const original = await request('GET', '/dinner');
+  assert.deepEqual(original.options, ['寿司', '咖喱饭', '番茄面']);
+  await page.getByRole('button', { name: '编辑选项', exact: true }).click();
+  const defaultEditor = page.getByRole('dialog', { name: '编辑晚餐方案', exact: true });
+  await choose(optionCategory(1), '便当');
+  await createCategory(optionCategory(1), '长'.repeat(13));
+  await page.getByText('类型名称需要 1–12 个字', { exact: true }).waitFor();
+  await choose(optionCategory(1), '不指定类型');
+  await createCategory(optionCategory(2), '临时类型');
+  await defaultEditor.getByRole('button', { name: '取消', exact: true }).click();
+  await defaultEditor.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '编辑选项', exact: true }).click();
+  await openSelect(optionCategory(1));
+  await page.getByRole('option', { name: '便当', exact: true }).waitFor();
+  assert.equal(await page.getByRole('option', { name: '临时类型', exact: true }).count(), 0);
+  await optionCategory(1).press('Escape');
+  await defaultEditor.getByRole('button', { name: '取消', exact: true }).click();
+  await defaultEditor.waitFor({ state: 'hidden' });
+  console.log('PASS: 类型下拉复用、键盘创建、清空、长度校验、刷新后在其他方案中使用及取消不保存');
+  await choose(planSelect, '工作日菜单');
+  await page.locator('.dinner-options').getByText('卤肉饭', { exact: true }).waitFor();
+  assert.equal(await page.locator('.dinner-options li').count(), 4);
+  await page.getByRole('button', { name: '删除当前方案', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '删除晚餐方案', exact: true });
+  await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  assert.equal((await request('GET', '/dinner')).activePlanId, newPlan.id);
+  await page.getByRole('button', { name: '删除当前方案', exact: true }).click();
+  await confirm.getByRole('button', { name: '删除', exact: true }).click();
+  await page.locator('.dinner-options').getByText('咖喱饭', { exact: true }).waitFor();
+  assert.deepEqual((await request('GET', '/dinner')).plans.map(plan => plan.id), ['default']);
+
+  await request('PUT', `/admin/users/${bobUser.id}/permissions`, { permissions: { dinner: { view: true, edit: false } } });
+  const readOnly = (await request('POST', '/users/login', { username: 'browser-bob', password: 'browser-password' }, null)).token;
+  assert.deepEqual((await request('GET', '/dinner', undefined, readOnly)).options, ['鲜肉包', '馄饨']);
+  await request('POST', '/dinner/plans', makePlan('只读方案'), readOnly, 403);
+  await request('PUT', '/dinner/active-plan', { planId: 'default' }, readOnly, 403);
+  console.log('PASS: 晚餐方案兼容旧选项、并发新建、账号隔离、类型多选并集、未标类型、清空及切换重置、删除确认和只读权限');
+
+  const largePlan = {
+    name: '工作日晚餐与周末聚餐',
+    options: Array.from({ length: 98 }, (_, index) => ({
+      label: `晚餐候选 ${index + 1}`,
+      category: index % 2 ? '外卖' : '自己做',
+    })),
+  };
+  const { activePlanId: largePlanId } = await request('POST', '/dinner/plans', largePlan, token, 201);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll('.dinner-options li').length === 98);
+  await page.getByRole('button', { name: '编辑选项', exact: true }).click();
+  dialog = page.getByRole('dialog', { name: '编辑晚餐方案', exact: true });
+  const editorBody = dialog.locator('.el-dialog__body');
+  await dialog.getByRole('textbox', { name: '选项 98', exact: true }).scrollIntoViewIfNeeded();
+  assert.ok(await editorBody.evaluate(body => body.scrollTop > 0));
+  const addOption = dialog.getByRole('button', { name: '添加选项', exact: true });
+  assert.ok(await addOption.evaluate(button => {
+    const body = button.closest('.el-dialog__body').getBoundingClientRect();
+    const box = button.getBoundingClientRect();
+    return box.top >= body.top && box.bottom <= body.bottom;
+  }), 'The Add button is reachable while the existing list is scrolled');
+  await addOption.click();
+  const firstOption = dialog.getByRole('textbox', { name: '选项 1', exact: true });
+  assert.ok(await firstOption.evaluate(input => document.activeElement === input));
+  assert.equal(await editorBody.evaluate(body => body.scrollTop), 0);
+  await firstOption.fill('晚餐候选 99');
+  await choose(optionCategory(1), '自己做');
+  assert.ok(await addOption.isDisabled());
+  assert.ok(await dialog.getByText('已达 99 项，删除后可添加。', { exact: true }).isVisible());
+  await dialog.getByRole('button', { name: '保存方案', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  const savedLargePlan = (await request('GET', '/dinner')).plans.find(plan => plan.id === largePlanId);
+  assert.deepEqual(savedLargePlan.options, [{ label: '晚餐候选 99', category: '自己做' }, ...largePlan.options]);
+  const oversizedOptions = [...savedLargePlan.options, { label: '晚餐候选 100', category: '外卖' }];
+  await request('PUT', `/dinner/plans/${largePlanId}`, { name: largePlan.name, options: oversizedOptions }, token, 400);
+  await request('PUT', '/dinner', { options: oversizedOptions.map(option => option.label) }, token, 400);
+  await page.reload();
+  await page.waitForFunction(selector => document.querySelectorAll(selector).length === 99, wheelPaths);
+  assert.equal(await page.locator('.dinner-options li > span').first().textContent(), '晚餐候选 99');
+  assert.equal(await wheelLabels.count(), 0, 'A dense wheel skips labels that cannot fit');
+  assert.equal(await wheelLabelLines.count(), 0);
+  await toggleParticipation('自己做');
+  assert.equal(await page.locator('.dinner-options li').count(), 50);
+  await assertWheelNamesInside(savedLargePlan.options.filter(option => option.category === '自己做').map(option => option.label));
+  await toggleParticipation('外卖');
+  assert.equal(await page.locator('.dinner-options li').count(), 99);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => {
+    const getRandomValues = crypto.getRandomValues;
+    crypto.getRandomValues = values => {
+      crypto.getRandomValues = getRandomValues;
+      values[0] = 0;
+      return values;
+    };
+  });
+  await spin.click();
+  assert.equal(await assertWheelResult(99), 0);
+  assert.equal(await page.locator('.dinner-result h2').textContent(), '晚餐候选 99');
+  await page.emulateMedia({ reducedMotion: null });
+  console.log('PASS: 滚动后仍可在顶部添加并聚焦首行、保存与刷新顺序、99 项上限和满盘指针对齐');
+  console.log('PASS: 名称完整放在对应扇区、开关不改变盘径、密集时隐藏、筛选或转动后重算及完整名称提示');
+  const screenshot = async name => { if (artifacts) { fs.mkdirSync(artifacts, { recursive: true }); await page.screenshot({ path: path.join(artifacts, name + '.png'), fullPage: true, animations: 'disabled' }); } };
   async function assertLayout(name) {
     await page.waitForFunction(() => !document.querySelector('.dialog-fade-enter-active'));
     const layout = await page.evaluate(() => ({ width: innerWidth, scroll: document.documentElement.scrollWidth, dialogs: [...document.querySelectorAll('[role="dialog"]')].filter(item => item.getBoundingClientRect().height > 0).map(item => { const box = item.getBoundingClientRect(); return { left: box.left, right: box.right, top: box.top, bottom: box.bottom }; }), height: innerHeight }));
@@ -162,21 +394,45 @@ module.exports = async ({ page, api, artifacts }) => {
   }
   for (const mode of ['light', 'dark']) {
     const settings = await request('GET', '/theme'); await request('PUT', '/theme', { ...settings, mode, colorCards: [] });
-    for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
+    for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 568 }, { width: 844, height: 390 }]) {
       await page.setViewportSize(size);
-      for (const route of ['dinner', 'test', 'chat', 'signPad']) {
+      const routes = size.height === 390 ? ['dinner'] : ['dinner', 'test', 'chat', 'signPad'];
+      for (const route of routes) {
         await page.goto(origin + '/' + route);
         await page.locator(route === 'dinner' ? '.dinner-options li' : route === 'test' ? '[data-color-variable]' : route === 'chat' ? '.chat-layout' : 'canvas').first().waitFor();
+        if (route === 'dinner') {
+          const wheel = await page.locator('.wheel-frame').boundingBox();
+          assert.ok(wheel.width > 80 && wheel.height > 80 && wheel.y >= 0 && wheel.y + wheel.height <= size.height, `Wheel fits ${mode} ${size.width}×${size.height}`);
+          await toggleParticipation('自己做', '外卖');
+          await page.getByText('已选 2 类', { exact: true }).waitFor();
+          await page.waitForFunction(selector => document.querySelectorAll(selector).length === 99, wheelPaths);
+          assert.equal(await wheelLabels.count(), 0);
+          assert.equal(await wheelLabelLines.count(), 0);
+        }
         if (route === 'signPad') await page.waitForFunction(() => document.querySelector('canvas')?.width > 100);
         await assertLayout(`${route}-${mode}-${size.width}`);
         if (route === 'dinner' || route === 'test') {
           await page.getByRole('button', { name: route === 'dinner' ? '编辑选项' : '新增色卡', exact: true }).click();
           await assertLayout(`${route}-dialog-${mode}-${size.width}`);
+          if (route === 'dinner') {
+            const edit = page.getByRole('dialog', { name: '编辑晚餐方案', exact: true });
+            await openSelect(optionCategory(1));
+            const typeOption = page.getByRole('option', { name: '自己做', exact: true });
+            await typeOption.waitFor();
+            const menu = await typeOption.boundingBox();
+            assert.ok(menu.x >= 0 && menu.x + menu.width <= size.width && menu.y >= 0 && menu.y + menu.height <= size.height, 'Type choices are reachable inside the viewport');
+            await screenshot(`dinner-type-${mode}-${size.width}`);
+            await optionCategory(1).press('Escape');
+            await typeOption.waitFor({ state: 'hidden' });
+            await edit.getByRole('textbox', { name: '选项 99', exact: true }).scrollIntoViewIfNeeded();
+            const save = await edit.getByRole('button', { name: '保存方案', exact: true }).boundingBox();
+            assert.ok(save.y >= 0 && save.y + save.height <= size.height, 'Save stays within the viewport while editing the last option');
+          }
           await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click();
         }
       }
     }
   }
   assert.deepEqual(errors, []);
-  console.log('PASS: 四个页面桌面/390px/320px、深浅色及新增弹窗布局无横向溢出，无运行时错误');
+  console.log('PASS: 桌面/390px/320px、深浅色及弹窗布局，99 项转盘、表单滚动和保存入口在横屏内可用，无运行时错误');
 };

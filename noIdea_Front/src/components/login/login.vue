@@ -37,6 +37,7 @@ import GradientBackground from '../../components/background/GradientBackground.v
 import { reactive, ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { saveLogin, type LoginResponse } from '@/utils/auth';
+import { loginDestination } from '@/router';
 import { postRequest } from '../../utils/httpService';
 import { showErrorMessage } from '@/utils/errors';
 
@@ -57,10 +58,7 @@ const loginIn = async () => {
     saveLogin(response);
 
     ElMessage.success('登录成功');
-    const target = typeof route.query.redirect === 'string' ? route.query.redirect : '/home';
-    await router.replace(
-      target.startsWith('/') && !target.startsWith('//') && target !== '/' ? target : '/home',
-    );
+    await router.replace(loginDestination(route.query.redirect));
   } catch (error) {
     showErrorMessage(error, '登录失败');
   } finally {
@@ -68,6 +66,6 @@ const loginIn = async () => {
   }
 };
 const goRegister = () => {
-  router.push('/register');
+  void router.push({ name: 'register', query: { redirect: route.query.redirect } });
 };
 </script>

@@ -13,5 +13,9 @@ test('色卡限制为安全颜色和独立自定义变量，分别保留深浅�
 });
 test('晚餐选项去除空白并限制数量、长度和重复', () => {
   assert.deepEqual(validateOptions([' 火锅 ', '饺子']), ['火锅', '饺子']);
-  for (const options of [null, [], ['火锅'], ['火锅', ' 火锅 '], ['火锅', ''], ['火锅', 3], ['火锅', '面'.repeat(13)], Array.from({ length: 17 }, (_, index) => String(index))]) assert.throws(() => validateOptions(options), { status: 400 });
+  const fullPlan = Array.from({ length: 99 }, (_, index) => `候选${index + 1}`);
+  assert.deepEqual(validateOptions(fullPlan), fullPlan);
+  for (const options of [null, [], ['火锅'], ['火锅', ' 火锅 '], ['火锅', ''], ['火锅', 3], ['火锅', '面'.repeat(13)], [...fullPlan, '候选100']]) {
+    assert.throws(() => validateOptions(options), { status: 400 });
+  }
 });

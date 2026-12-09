@@ -14,6 +14,7 @@
     "test:flowchart-browser": "node tests/flowchart-browser.smoke.cjs",
     "test:visual-map-browser": "node tests/visual-map-browser.smoke.cjs",
     "test:bookmark-metadata-browser": "node tests/bookmark-metadata-browser.smoke.cjs",
+    "migrate:all": "node migrations/all.js",
     "migrate:user-data": "node migrations/user-data.js",
     "migrate:themes": "node migrations/themes.js",
     "migrate:flowcharts": "node migrations/flowcharts.js",

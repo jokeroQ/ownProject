@@ -104,7 +104,8 @@ import type { InputInstance } from 'element-plus';
 import { Right, Search, TopRight } from '@element-plus/icons-vue';
 import BookmarkIcon from '@/components/label/BookmarkIcon.vue';
 import type { Menu } from '@/utils/types';
-import { searchPages, searchTarget, type PageSearchEntry } from '@/utils/pageSearch';
+import { searchPages, type PageSearchEntry } from '@/utils/pageSearch';
+import { resolveBookmarkLink } from '@/utils/bookmarkMetadata';
 import { canViewPage } from '@/utils/featureAccess';
 
 const props = defineProps<{ menus: Menu[]; isAdmin: boolean; activeCategory: string }>();
@@ -132,7 +133,7 @@ const entries = computed<PageSearchEntry[]>(() => {
   const origin = window.location.origin;
   for (const menu of props.menus)
     for (const bookmark of menu.menuLists) {
-      const target = searchTarget(bookmark.targetUrl.trim(), origin);
+      const target = resolveBookmarkLink(bookmark.targetUrl, origin);
       if (!target) continue;
       const route = target.internal ? router.resolve(target.href) : undefined;
       if (route && !canViewPage(route.path)) continue;

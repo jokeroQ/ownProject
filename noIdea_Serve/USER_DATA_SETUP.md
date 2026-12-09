@@ -24,12 +24,15 @@ notepad .env
 1. 先备份实际 MySQL 数据库，并停止旧后端，避免迁移期间继续写入共享分类。
 2. 首次迁移确认 `users` 表有且只有一个 `cara` 账号。密码保持原样；脚本不会创建账号或修改密码。迁移已完成后，管理员可在用户管理页修改账号名称，重复迁移不再依赖该名称。
 3. 按上面的数据库连接配置填写 `.env`，确认连接到需要升级的数据库。
-4. 在 `noIdea_Serve` 目录运行 `npm run migrate:user-data`。
-5. 运行 `npm start`；前端在 `noIdea_Front` 运行 `npm run dev`。必要时设置 `VITE_API_BASE_URL` 为后端 API 地址。
+4. 在 `noIdea_Serve` 目录运行 `npm run migrate:all`，按依赖顺序更新基础表、功能表和默认入口。
+5. 运行 `npm start`。前端在 `noIdea_Front` 运行 `npm run dev`。必要时设置 `VITE_API_BASE_URL` 为后端 API 地址。
 
 ```powershell
-npm run migrate:user-data
+npm run migrate:all
+npm start
 ```
+
+整库迁移沿用现有功能迁移，失败时会指出对应步骤，修复后可重复执行。只升级用户和书签基础结构时，可单独运行 `npm run migrate:user-data`。
 
 迁移会增加 `menus.user_id`、书签简介 `menulists.desc`、`bookmark_templates` 和 `user_sessions` 表。第一次执行时把所有现有分类和书签完整保存为独立模板，再把旧记录归到 cara，旧分类/书签 ID 保留；其他已存在的账号也获得各自的模板副本。分类显示 index 规范化为记录 ID。再次执行不会重建模板、重置个人书签或重新填充已删除的分类。
 

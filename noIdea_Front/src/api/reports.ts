@@ -8,6 +8,7 @@ export interface WorkReport {
   startDate: string;
   endDate: string;
   accomplishments: string;
+  details: string;
   plans: string;
   blockers: string;
   createdAt: string;
@@ -17,6 +18,7 @@ export interface ReportInput {
   type: ReportType;
   date: string;
   accomplishments: string;
+  details: string;
   plans: string;
   blockers: string;
 }

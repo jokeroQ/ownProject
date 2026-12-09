@@ -7,6 +7,7 @@ module.exports = sequelize.define('UserReport', {
   period_start: { type: DataTypes.DATEONLY, allowNull: false },
   period_end: { type: DataTypes.DATEONLY, allowNull: false },
   accomplishments: { type: DataTypes.TEXT, allowNull: false },
+  details: { type: DataTypes.TEXT, allowNull: true },
   plans: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
   blockers: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
 }, {

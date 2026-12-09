@@ -69,7 +69,12 @@ module.exports = async ({ page, api, artifacts }) => {
       await memberPage.goto(origin + route);
       await memberPage.getByText(route === '/map' ? '仅可查看' : '当前功能仅可查看，编辑权限由管理员设置。', { exact: true }).waitFor();
       if (route === '/series') await memberPage.locator('.library-actions [inert]').first().waitFor({ state: 'attached' });
-      if (route !== '/translation') assert.ok(await memberPage.locator('[inert][aria-disabled="true"]').count() > 0, '只读操作入口被禁用：' + route);
+      if (route === '/dinner') {
+        assert.equal(await memberPage.locator('.dinner-plan-actions').count(), 0);
+        await memberPage.locator('[data-dinner-spin]:enabled').waitFor();
+      } else if (route !== '/translation') {
+        assert.ok(await memberPage.locator('[inert][aria-disabled="true"]').count() > 0, '只读操作入口被禁用：' + route);
+      }
       if (artifacts && ['/map', '/flowchart', '/signPad'].includes(route)) await memberPage.screenshot({ path: path.join(artifacts, 'readonly-' + route.slice(1) + '-390.png') });
     }
     assert.equal(await memberPage.getByRole('textbox', { name: '待翻译原文', exact: true }).getAttribute('readonly'), '');

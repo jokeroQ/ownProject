@@ -126,18 +126,20 @@
               <table class="report-list app-table" aria-label="报告列表">
                 <colgroup>
                   <col style="width: 80px" />
-                  <col style="width: 182px" />
+                  <col style="width: 200px" />
                   <col />
                   <col style="width: 200px" />
-                  <col style="width: 200px" />
+                  <col style="width: 180px" />
+                  <col style="width: 160px" />
                   <col style="width: 100px" />
                 </colgroup>
                 <thead>
                   <tr>
                     <th scope="col">类型</th>
                     <th scope="col">报告日期</th>
-                    <th scope="col">完成工作</th>
-                    <th scope="col">后续计划</th>
+                    <th v-for="field in copyableFields" :key="field.key" scope="col">
+                      {{ field.label }}
+                    </th>
                     <th scope="col">问题备注</th>
                     <th scope="col" class="app-table__actions">操作</th>
                   </tr>
@@ -164,36 +166,29 @@
                         }}<span v-if="item.type === 'weekly'">至 {{ item.endDate }}</span>
                       </button>
                     </td>
-                    <td>
+                    <td v-for="field in copyableFields" :key="field.key">
                       <div class="report-copy-field">
-                        <p class="report-summary app-table__preview">{{ item.accomplishments }}</p>
-                        <el-tooltip content="复制完成工作" :trigger-keys="[]">
+                        <TableCellText
+                          :class="{ 'app-table__muted': field.key !== 'accomplishments' }"
+                          :text="item[field.key]?.trim() ? item[field.key] : '—'"
+                        />
+                        <el-tooltip
+                          :content="`复制${field.label}`"
+                          :trigger-keys="[]"
+                          :popper-options="viewportPopperOptions"
+                        >
                           <el-button
                             class="app-icon-button"
                             :icon="CopyDocument"
-                            :aria-label="`复制${reportName(item)}完成工作`"
-                            :disabled="loading || !item.accomplishments.trim()"
-                            @click="copyReportField(item.accomplishments, '完成工作')"
+                            :aria-label="`复制${reportName(item)}${field.label}`"
+                            :disabled="loading || !item[field.key]?.trim()"
+                            @click="copyReportField(item[field.key], field.label)"
                           />
                         </el-tooltip>
                       </div>
                     </td>
                     <td>
-                      <div class="report-copy-field">
-                        <p class="app-table__preview app-table__muted">{{ item.plans || '—' }}</p>
-                        <el-tooltip content="复制后续计划" :trigger-keys="[]">
-                          <el-button
-                            class="app-icon-button"
-                            :icon="CopyDocument"
-                            :aria-label="`复制${reportName(item)}后续计划`"
-                            :disabled="loading || !item.plans.trim()"
-                            @click="copyReportField(item.plans, '后续计划')"
-                          />
-                        </el-tooltip>
-                      </div>
-                    </td>
-                    <td>
-                      <p class="app-table__preview app-table__muted">{{ item.blockers || '—' }}</p>
+                      <TableCellText class="app-table__muted" :text="item.blockers || '—'" />
                     </td>
                     <td class="app-table__actions">
                       <div class="report-item-actions app-table__row-actions">
@@ -311,53 +306,36 @@
               : '可补写过去的日报，修改后点击保存生效。'
           }}
         </p>
-        <div class="app-form-row app-form-row--action">
-          <label for="report-work">完成工作</label
-          ><el-input
-            id="report-work"
+        <div
+          v-for="field in copyableFields"
+          :key="field.key"
+          class="app-form-row app-form-row--action"
+        >
+          <label :for="field.id">{{ field.label }}</label>
+          <el-input
+            :id="field.id"
             :readonly="!canEdit"
-            v-model="draft.accomplishments"
+            v-model="draft[field.key]"
             type="textarea"
-            :rows="5"
+            :rows="field.rows"
             resize="vertical"
-            aria-label="完成工作"
-            placeholder="记录完成的工作、取得的进展…"
+            :aria-label="field.label"
+            :placeholder="field.placeholder"
             maxlength="10000"
             :disabled="saving"
           />
-          <el-tooltip content="复制完成工作" :trigger-keys="[]">
+          <el-tooltip
+            :content="`复制${field.label}`"
+            :trigger-keys="[]"
+            :popper-options="viewportPopperOptions"
+          >
             <el-button
               class="app-icon-button"
               native-type="button"
               :icon="CopyDocument"
-              aria-label="复制完成工作"
-              :disabled="!draft.accomplishments.trim()"
-              @click="copyReportField(draft.accomplishments, '完成工作')"
-            />
-          </el-tooltip>
-        </div>
-        <div class="app-form-row app-form-row--action">
-          <label for="report-plans">后续计划</label
-          ><el-input
-            id="report-plans"
-            :readonly="!canEdit"
-            v-model="draft.plans"
-            type="textarea"
-            :rows="3"
-            resize="vertical"
-            aria-label="后续计划"
-            placeholder="接下来准备做什么（选填）"
-            maxlength="10000"
-            :disabled="saving"
-          />
-          <el-tooltip content="复制后续计划" :trigger-keys="[]">
-            <el-button
-              class="app-icon-button"
-              native-type="button"
-              :icon="CopyDocument"
-              aria-label="复制后续计划"
-              :disabled="!draft.plans.trim()"
-              @click="copyReportField(draft.plans, '后续计划')"
+              :aria-label="`复制${field.label}`"
+              :disabled="!draft[field.key].trim()"
+              @click="copyReportField(draft[field.key], field.label)"
             />
           </el-tooltip>
         </div>
@@ -500,6 +478,7 @@ import {
 } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import PageBackButton from '@/components/navigation/PageBackButton.vue';
+import TableCellText from '@/components/tables/TableCellText.vue';
 import {
   createReport,
   deleteReport,
@@ -513,7 +492,7 @@ import {
   type WorkReport,
 } from '@/api/reports';
 import { getErrorMessage, showErrorMessage } from '@/utils/errors';
-import { datePickerPopperOptions } from '@/utils/ui';
+import { datePickerPopperOptions, viewportPopperOptions } from '@/utils/ui';
 import { copyText } from '@/utils/clipboard';
 import { useFeatureAccess } from '@/utils/featureAccess';
 const { canEdit } = useFeatureAccess('reports');
@@ -528,6 +507,29 @@ const typeTabs: { value: ReportQuery['type']; label: string }[] = [
   { value: 'daily', label: '日报' },
   { value: 'weekly', label: '周报' },
 ];
+const copyableFields = [
+  {
+    key: 'accomplishments',
+    id: 'report-work',
+    label: '完成工作',
+    rows: 5,
+    placeholder: '记录完成的工作、取得的进展…',
+  },
+  {
+    key: 'details',
+    id: 'report-details',
+    label: '细节',
+    rows: 3,
+    placeholder: '补充工作细节（选填）',
+  },
+  {
+    key: 'plans',
+    id: 'report-plans',
+    label: '后续计划',
+    rows: 3,
+    placeholder: '接下来准备做什么（选填）',
+  },
+] as const;
 const exportFormats: { value: ReportExportFormat; label: string; hint: string }[] = [
   {
     value: 'xlsx',
@@ -537,7 +539,7 @@ const exportFormats: { value: ReportExportFormat; label: string; hint: string }[
   {
     value: 'docx',
     label: 'Word（.docx）',
-    hint: '按篇整理为可编辑文档，包含完成工作、后续计划及问题备注。单次最多500篇。',
+    hint: '按篇整理为可编辑文档，保留报告正文。单次最多500篇。',
   },
   {
     value: 'csv',
@@ -582,6 +584,7 @@ const draft = reactive<ReportInput>({
   type: 'daily',
   date: '',
   accomplishments: '',
+  details: '',
   plans: '',
   blockers: '',
 });
@@ -615,8 +618,8 @@ const draftPeriod = computed(() => {
 function reportName(item: WorkReport) {
   return `${item.startDate}${item.type === 'daily' ? '日报' : '周报'}`;
 }
-async function copyReportField(value: string, label: string) {
-  if (!value.trim()) return;
+async function copyReportField(value: string | undefined, label: string) {
+  if (!value?.trim()) return;
   const copied = await copyText(value);
   if (!active) return;
   if (copied) ElMessage.success({ message: `${label}已复制`, grouping: true });
@@ -690,6 +693,7 @@ function openEditor(item?: WorkReport) {
     type: item?.type || (query.type === 'weekly' ? 'weekly' : 'daily'),
     date: item?.startDate || today(),
     accomplishments: item?.accomplishments || '',
+    details: item?.details ?? '',
     plans: item?.plans || '',
     blockers: item?.blockers || '',
   });
@@ -866,7 +870,7 @@ onBeforeUnmount(() => {
   color: var(--el-color-danger);
 }
 .report-list {
-  min-width: 1020px;
+  min-width: 1140px;
 }
 .report-copy-field {
   display: flex;
@@ -874,9 +878,8 @@ onBeforeUnmount(() => {
   gap: var(--app-space-2);
   min-width: 0;
 }
-.report-copy-field > p {
+.report-copy-field > .app-table-text {
   flex: 1;
-  min-width: 0;
 }
 .report-type {
   padding: 2px 8px;
@@ -890,14 +893,15 @@ onBeforeUnmount(() => {
   color: var(--el-color-danger);
 }
 .report-read {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--app-space-1);
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--ui-accent-text);
   font: inherit;
+  white-space: nowrap;
   cursor: pointer;
 }
 .report-read span {

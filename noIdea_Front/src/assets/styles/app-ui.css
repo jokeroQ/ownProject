@@ -296,6 +296,35 @@ html .el-dialog.app-dialog--custom-header .el-dialog__header {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.app-table-text {
+  min-width: 0;
+}
+.app-table-text__line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-table-text__line[tabindex='0'] {
+  cursor: help;
+}
+.app-table-text__line:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 2px;
+}
+.el-popper.app-table-text-popper {
+  max-width: min(32rem, calc(100vw - var(--app-space-8)));
+  box-sizing: border-box;
+  border-radius: var(--app-radius-control);
+  box-shadow: var(--app-shadow-panel);
+}
+.app-table-text__tooltip {
+  max-height: min(16rem, calc(var(--app-height) / 2 - var(--app-space-4)));
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .app-table__muted {
   color: var(--theme-muted);
   font-size: var(--app-font-caption-size);

@@ -11,7 +11,7 @@ module.exports = async ({ page, api, artifacts }) => {
   const another = await request('POST', '/menu/addMenus', { title: '搜索目标分类' });
   const fullTitle = '自定义页面的完整名称，应完整展示并支持换行，不因为标题很长就省略后面的关键文字。';
   const fullDescription = '这里是完整的页面简介，包含独有关键字：全量模糊匹配。<script>这只是文字，不执行脚本</script>。';
-  const bookmark = await request('POST', '/menu/addSubmenus/' + another.id, { title: fullTitle, desc: fullDescription, targetUrl: '/test?sample=exact%20path#detail' });
+  const bookmark = await request('POST', '/menu/addSubmenus/' + another.id, { title: fullTitle, desc: fullDescription, targetUrl: origin + '/test?sample=exact%20path#detail' });
   await request('POST', '/menu/addSubmenus/' + category.id, { title: '流程图编辑器', desc: '整理工作步骤', targetUrl: '/flowchart?view=search#step' });
   const external = await request('POST', '/menu/addSubmenus/' + category.id, { title: '外部页面完整路径', desc: '原始网址的查询和锚点都应保留', targetUrl: 'https://example.test/articles/one?q=detail#anchor' });
   for (let index = 0; index < 28; index++) await request('POST', '/menu/addSubmenus/' + category.id, { title: `全量检索页面${String(index).padStart(2, '0')}`, targetUrl: '/test?entry=' + index, desc: '全部结果都要展示在浮框中' });
@@ -31,7 +31,14 @@ module.exports = async ({ page, api, artifacts }) => {
   await search('sample=exact'); const href = new URL(await options.first().getAttribute('href'), origin); assert.equal(href.searchParams.get('sample'), 'exact path'); assert.equal(href.searchParams.get('fromCategory'), String(another.id)); assert.equal(href.hash, '#detail');
   await options.first().click(); await page.waitForURL(url => url.pathname === '/test'); assert.equal(new URL(page.url()).searchParams.get('sample'), 'exact path'); assert.equal(new URL(page.url()).hash, '#detail');
   await page.getByRole('button', { name: '返回收藏', exact: true }).click(); await page.waitForURL(url => url.pathname === '/home'); assert.equal(new URL(page.url()).searchParams.get('category'), String(another.id));
-  console.log('PASS: 跨分类全量模糊匹配、完整标题简介、路径查询和锚点、返回来源分类、键盘循环与关闭');
+  await page.locator(`[data-bookmark-id="${bookmark.id}"]`).click();
+  await page.waitForURL(url => url.pathname === '/test' && url.hash === '#detail');
+  const fromCard = new URL(page.url());
+  assert.equal(fromCard.searchParams.get('sample'), 'exact path');
+  assert.equal(fromCard.searchParams.get('fromCategory'), String(another.id));
+  await page.getByRole('button', { name: '返回收藏', exact: true }).click();
+  await page.waitForURL(url => url.pathname === '/home' && url.searchParams.get('category') === String(another.id));
+  console.log('PASS: 跨分类模糊匹配、完整标题简介、同源书签在卡片与搜索中保留参数、锚点和来源分类');
 
   await search('整理 流图'); assert.equal(await options.count(), 1); await input.press('ArrowDown'); await input.press('Enter'); await page.waitForURL(url => url.pathname === '/flowchart'); assert.equal(new URL(page.url()).searchParams.get('view'), 'search');
   await page.getByRole('button', { name: '返回收藏', exact: true }).click(); await page.waitForURL(url => url.pathname === '/home');

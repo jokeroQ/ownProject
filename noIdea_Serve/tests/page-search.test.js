@@ -3,9 +3,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('../../noIdea_Front/node_modules/typescript');
-const source = fs.readFileSync(path.resolve(__dirname, '../../noIdea_Front/src/utils/pageSearch.ts'), 'utf8');
-const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
-const api = {}; new Function('exports', compiled)(api);
+function loadUtility(name) {
+  const source = fs.readFileSync(path.resolve(__dirname, '../../noIdea_Front/src/utils', name), 'utf8');
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+  const api = {};
+  new Function('exports', compiled)(api);
+  return api;
+}
+const api = loadUtility('pageSearch.ts');
+const { resolveBookmarkLink } = loadUtility('bookmarkMetadata.ts');
 const entry = (id, title, extra = {}) => ({ id, title, routeTitle: '', description: '', category: '全部分类', href: '/page/' + id, internal: true, ...extra });
 test('页面搜索：标题包含、顺序模糊、跨字段多词、大小写与全角匹配', () => {
   const entries = [entry('1', '流程图编辑器', { description: '安排工作步骤' }), entry('2', '我的自定义名', { routeTitle: '颜色变量测试', category: '工具分类' }), entry('3', 'GitHub 开发者', { href: 'https://github.com/' })];
@@ -29,8 +35,8 @@ test('搜索词不作为正则表达式执行，候选文本保持原样', () =>
 });
 test('导航目标保留具体查询与锚点，拒绝脚本/协议相对网址/账号密码链接', () => {
   const origin = 'https://local.example';
-  assert.deepEqual(api.searchTarget('/test?view=a#detail', origin), { href: '/test?view=a#detail', internal: true });
-  assert.deepEqual(api.searchTarget('https://local.example/chat?peer=2#msg', origin), { href: '/chat?peer=2#msg', internal: true });
-  assert.deepEqual(api.searchTarget('https://example.com/path?q=a#full', origin), { href: 'https://example.com/path?q=a#full', internal: false });
-  for (const value of ['javascript:alert(1)', '//example.com', 'data:text/html,a', 'https://user:pass@example.com', 'https://']) assert.equal(api.searchTarget(value, origin), null);
+  assert.deepEqual(resolveBookmarkLink('/test?view=a#detail', origin), { href: '/test?view=a#detail', internal: true });
+  assert.deepEqual(resolveBookmarkLink(' https://local.example/chat?peer=2#msg ', origin), { href: '/chat?peer=2#msg', internal: true });
+  assert.deepEqual(resolveBookmarkLink('https://example.com/path?q=a#full', origin), { href: 'https://example.com/path?q=a#full', internal: false });
+  for (const value of ['javascript:alert(1)', '//example.com', 'data:text/html,a', 'https://user:pass@example.com', 'https://']) assert.equal(resolveBookmarkLink(value, origin), null);
 });

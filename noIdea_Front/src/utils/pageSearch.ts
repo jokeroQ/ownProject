@@ -10,19 +10,6 @@ export interface PageSearchEntry {
   icon?: string | null;
 }
 
-export function searchTarget(value: string, origin: string) {
-  if (!value.startsWith('/') && !/^https?:\/\//i.test(value)) return null;
-  if (value.startsWith('//')) return null;
-  try {
-    const url = new URL(value, origin);
-    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
-    const internal = url.origin === origin;
-    return { href: internal ? url.pathname + url.search + url.hash : url.href, internal };
-  } catch {
-    return null;
-  }
-}
-
 const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase();
 function scoreToken(value: string, token: string) {
   if (value === token) return 1000;
