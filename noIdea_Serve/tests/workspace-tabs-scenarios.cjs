@@ -79,6 +79,13 @@ module.exports = async ({ page, api, artifacts }) => {
   await signature.click();
   await page.waitForURL(url => url.pathname === '/signPad');
   assert.ok(await ink() > 20, 'Switching away keeps the unsubmitted signature');
+  await page.getByRole('button', { name: '撤销上一笔', exact: true }).click();
+  await reports.click();
+  await page.waitForURL(reportUrl);
+  await signature.click();
+  await page.waitForURL(url => url.pathname === '/signPad');
+  await page.getByRole('button', { name: '重做下一笔', exact: true }).click();
+  assert.ok(await ink() > 20, 'The redo history belongs to the open signature tab');
 
   const saved = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/signatures'));
   await page.getByRole('button', { name: '保存签名', exact: true }).click();

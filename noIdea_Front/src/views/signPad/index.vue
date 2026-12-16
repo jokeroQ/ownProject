@@ -24,6 +24,52 @@
                 {{ status || '在画布内书写，调整窗口或旋转屏幕会保留笔迹。' }}
               </p>
               <div class="signature-actions">
+                <el-tooltip
+                  content="撤销上一笔"
+                  :trigger-keys="[]"
+                  :popper-options="viewportPopperOptions"
+                >
+                  <span>
+                    <el-button
+                      v-edit-access="'signPad'"
+                      class="app-icon-button"
+                      :icon="RefreshLeft"
+                      :disabled="!canChangeCanvas || !strokeCount"
+                      aria-label="撤销上一笔"
+                      @click="undoStroke"
+                    />
+                  </span>
+                </el-tooltip>
+                <el-tooltip
+                  content="重做下一笔"
+                  :trigger-keys="[]"
+                  :popper-options="viewportPopperOptions"
+                >
+                  <span>
+                    <el-button
+                      v-edit-access="'signPad'"
+                      class="app-icon-button"
+                      :icon="RefreshRight"
+                      :disabled="!canChangeCanvas || !undoneStrokes.length"
+                      aria-label="重做下一笔"
+                      @click="redoStroke"
+                    />
+                  </span>
+                </el-tooltip>
+                <el-tooltip
+                  content="画笔设置"
+                  :trigger-keys="[]"
+                  :popper-options="viewportPopperOptions"
+                >
+                  <el-button
+                    v-edit-access="'signPad'"
+                    class="app-icon-button"
+                    :icon="EditPen"
+                    :disabled="!canChangeCanvas"
+                    aria-label="画笔设置"
+                    @click="brushSettingsVisible = true"
+                  />
+                </el-tooltip>
                 <el-button
                   v-edit-access="'signPad'"
                   :disabled="!canChangeCanvas"
@@ -49,18 +95,73 @@
         <SignatureHistory :saved="savedSignature" />
       </main>
     </div>
+    <el-dialog
+      v-model="brushSettingsVisible"
+      title="画笔设置"
+      width="360"
+      destroy-on-close
+      append-to-body
+    >
+      <el-form
+        class="app-form"
+        label-width="calc(var(--app-form-label-width) + var(--app-form-column-gap))"
+        :disabled="!canEdit"
+        @submit.prevent
+      >
+        <el-form-item label="粗细">
+          <ElInputNumber
+            :model-value="brushWidth"
+            :min="1"
+            :max="12"
+            :step="0.5"
+            :precision="1"
+            controls-position="right"
+            aria-label="笔画粗细"
+            @update:model-value="setBrushWidth"
+          >
+            <template #suffix>px</template>
+          </ElInputNumber>
+        </el-form-item>
+        <el-form-item label="颜色">
+          <ElColorPicker
+            :model-value="brushColor"
+            :clearable="false"
+            color-format="hex"
+            aria-label="笔画颜色"
+            @update:model-value="setBrushColor"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button type="primary" @click="brushSettingsVisible = false">完成</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
+import {
+  computed,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { EditPen, RefreshLeft, RefreshRight } from '@element-plus/icons-vue';
+import { ElColorPicker, ElInputNumber } from 'element-plus';
+import 'element-plus/es/components/color-picker/style/css';
+import 'element-plus/es/components/input-number/style/css';
 import SignaturePad, { type PointGroup } from 'signature_pad';
 import { createSignature, type SignatureRecord } from '@/api/signatures';
 import PageBackButton from '@/components/navigation/PageBackButton.vue';
 import FeatureAccessHint from '@/components/permissions/FeatureAccessHint.vue';
 import { showErrorMessage } from '@/utils/errors';
 import { useFeatureAccess } from '@/utils/featureAccess';
+import { viewportPopperOptions } from '@/utils/ui';
 import SignatureHistory from './SignatureHistory.vue';
 
 defineOptions({ name: 'SignaturePage' });
@@ -74,6 +175,11 @@ const signatureCanvas = ref<HTMLCanvasElement | null>(null);
 const savedSignature = ref<SignatureRecord | null>(null);
 const saving = ref(false);
 const drawing = ref(false);
+const strokeCount = ref(0);
+const undoneStrokes = shallowRef<PointGroup[]>([]);
+const brushSettingsVisible = ref(false);
+const brushWidth = ref(2.5);
+const brushColor = ref('#172033');
 const canChangeCanvas = computed(() => canEdit.value && !saving.value && !drawing.value);
 const status = ref('');
 const canvasSize = ref({ width: 0, height: 0 });
@@ -131,14 +237,15 @@ function resizeCanvas() {
   canvas.getContext('2d')?.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
   signaturePad = new SignaturePad(canvas, {
     backgroundColor: '#ffffff',
-    penColor: '#172033',
-    minWidth: 1,
-    maxWidth: 2.5,
+    penColor: brushColor.value,
+    minWidth: brushWidth.value * 0.4,
+    maxWidth: brushWidth.value,
   });
   signaturePad.addEventListener('beginStroke', beginStroke);
   signaturePad.addEventListener('endStroke', endStroke);
   if (!canEdit.value) signaturePad.off();
   if (data.length) signaturePad.fromData(scaleSignature(data, scale));
+  if (undoneStrokes.value.length) undoneStrokes.value = scaleSignature(undoneStrokes.value, scale);
 }
 function scheduleResize() {
   if (!resizeFrame && !disposed) resizeFrame = requestAnimationFrame(resizeCanvas);
@@ -161,22 +268,58 @@ function goBack() {
 }
 function syncStrokeState() {
   drawing.value = false;
+  strokeCount.value = signaturePad?.toData().length ?? 0;
 }
 function beginStroke(event: Event) {
-  if (!canChangeCanvas.value) {
+  if (!canChangeCanvas.value || brushSettingsVisible.value) {
     event.preventDefault();
     return;
   }
   drawing.value = true;
+  undoneStrokes.value = [];
   status.value = '';
 }
 function endStroke() {
   syncStrokeState();
   scheduleResize();
 }
+function undoStroke() {
+  if (!canChangeCanvas.value || !signaturePad) return;
+  const strokes = signaturePad.toData();
+  const lastStroke = strokes.at(-1);
+  if (!lastStroke) return;
+  undoneStrokes.value = [...undoneStrokes.value, lastStroke];
+  signaturePad.fromData(strokes.slice(0, -1));
+  syncStrokeState();
+  status.value = '已撤销上一笔';
+}
+function redoStroke() {
+  if (!canChangeCanvas.value || !signaturePad) return;
+  const lastUndone = undoneStrokes.value.at(-1);
+  if (!lastUndone) return;
+  undoneStrokes.value = undoneStrokes.value.slice(0, -1);
+  signaturePad.fromData([lastUndone], { clear: false });
+  syncStrokeState();
+  status.value = '已重做下一笔';
+}
+function setBrushWidth(value: number | null | undefined) {
+  if (typeof value === 'number' && Number.isFinite(value))
+    brushWidth.value = Math.min(12, Math.max(1, value));
+}
+function setBrushColor(value: string | null) {
+  if (value) brushColor.value = value;
+}
+watch([brushWidth, brushColor], ([width, color]) => {
+  if (!signaturePad) return;
+  signaturePad.minWidth = width * 0.4;
+  signaturePad.maxWidth = width;
+  signaturePad.penColor = color;
+});
 function goClear() {
   if (!canChangeCanvas.value) return;
   signaturePad?.clear();
+  undoneStrokes.value = [];
+  syncStrokeState();
   status.value = '画布已清空';
 }
 
@@ -227,6 +370,7 @@ watch(canEdit, (allowed) => {
     if (observer) signaturePad?.on();
   } else {
     signaturePad?.off();
+    brushSettingsVisible.value = false;
     syncStrokeState();
   }
 });
@@ -250,6 +394,7 @@ function pauseCanvas() {
   pixelRatioQuery?.removeEventListener('change', onPixelRatioChange);
   pixelRatioQuery = null;
   signaturePad?.off();
+  brushSettingsVisible.value = false;
   syncStrokeState();
 }
 

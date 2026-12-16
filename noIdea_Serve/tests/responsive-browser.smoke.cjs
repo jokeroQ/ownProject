@@ -303,15 +303,67 @@ async function main() {
         const x = Math.max(15, bounds.x + 25), y = Math.max(15, bounds.y + 35);
         await page.mouse.move(x, y); await page.mouse.down();
         await page.mouse.move(x + 65, y + 35, { steps: 12 }); await page.mouse.move(x + 110, y + 8, { steps: 12 }); await page.mouse.up();
-        const ink = () => canvas.evaluate(element => {
+        const ink = (redOnly = false) => canvas.evaluate((element, redOnly) => {
           const pixels = element.getContext('2d').getImageData(0, 0, element.width, element.height).data;
-          let count = 0; for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 3] > 0 && pixels[i] + pixels[i + 1] + pixels[i + 2] < 650) count++;
+          let count = 0;
+          for (let i = 0; i < pixels.length; i += 4) {
+            const colored = redOnly ? pixels[i] > 150 && pixels[i + 1] < 100 && pixels[i + 2] < 100
+              : pixels[i] + pixels[i + 1] + pixels[i + 2] < 650;
+            if (pixels[i + 3] && colored) count++;
+          }
           return count;
-        });
-        assert.ok(await ink() > 20, 'Pointer movement must draw visible ink');
+        }, redOnly);
+        const originalInk = await ink();
+        assert.ok(originalInk > 20, 'Pointer movement must draw visible ink');
+        const undo = page.getByRole('button', { name: '撤销上一笔', exact: true });
+        const redo = page.getByRole('button', { name: '重做下一笔', exact: true });
+        await undo.click();
+        assert.equal(await ink(), 0, 'Undo removes the last stroke');
+        await redo.click();
+        assert.ok(await ink() > 20, 'Redo restores the previous stroke');
+        const verifyBrush = size === sizes[0];
+        const settings = page.getByRole('button', { name: '画笔设置', exact: true });
+        const drawHorizontal = async offset => {
+          const current = await canvas.boundingBox();
+          const start = current.x + 25, row = current.y + current.height * offset;
+          await page.mouse.move(start, row); await page.mouse.down();
+          await page.mouse.move(start + 110, row, { steps: 18 }); await page.mouse.up();
+        };
+        if (verifyBrush) {
+          await reachable(settings, 'brush settings action');
+          await settings.click();
+          const brushDialog = page.getByRole('dialog', { name: '画笔设置', exact: true });
+          const thickness = brushDialog.getByRole('spinbutton', { name: '笔画粗细', exact: true });
+          await thickness.fill('10');
+          await thickness.press('Tab');
+          assert.equal(Number(await thickness.inputValue()), 10);
+          await brushDialog.locator('.el-color-picker__trigger').click();
+          const colorPanel = page.locator('.el-color-picker__panel:visible').first();
+          await colorPanel.locator('input').fill('#D83738');
+          const confirmColor = colorPanel.getByRole('button', { name: '确定', exact: true });
+          await reachable(confirmColor, 'brush color confirmation');
+          await captureLayout(page, 'brush-color-picker'); await screenshot(page, currentCase + '-brush-color');
+          await confirmColor.click();
+          await colorPanel.waitFor({ state: 'hidden' });
+          await brushDialog.getByRole('button', { name: '完成', exact: true }).click();
+          await brushDialog.waitFor({ state: 'hidden' });
+          assert.equal(await ink(true), 0, 'Brush changes apply to new strokes');
+          await drawHorizontal(0.78);
+          assert.ok(await ink(true) > originalInk, 'The configured color and thicker stroke appear on the canvas');
+          await undo.click();
+          assert.equal(await ink(true), 0);
+          assert.ok(await ink() > 20, 'Undo leaves earlier strokes intact');
+        }
         await page.setViewportSize({ width: size.width + 19, height: size.height + 17 }); await delay(200);
         await page.setViewportSize(size); await delay(200);
         assert.ok(await ink() > 20, 'Resizing must preserve the signature');
+        if (verifyBrush) {
+          await redo.click();
+          assert.ok(await ink(true) > 20, 'Resizing preserves undone strokes and their color');
+          await undo.click();
+          await drawHorizontal(0.66);
+          assert.ok(await redo.isDisabled(), 'Drawing after undo starts a new stroke sequence');
+        }
         const backing = await canvas.evaluate(element => ({ width: element.width, client: element.clientWidth, dpr: devicePixelRatio }));
         assert.ok(Math.abs(backing.width - backing.client * backing.dpr) <= 3, 'Canvas backing resolution should match its displayed size');
         const save = page.locator('[data-signature-save]');
