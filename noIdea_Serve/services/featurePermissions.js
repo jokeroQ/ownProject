@@ -9,6 +9,7 @@ const FEATURES = [
   { key: 'test', label: '颜色变量测试', path: '/test' },
   { key: 'series', label: '最新剧集检索', path: '/series' },
   { key: 'todos', label: '待办清单', path: '/todos' },
+  { key: 'memos', label: '备忘清单', path: '/memos' },
   { key: 'reports', label: '工作日报', path: '/reports' },
   { key: 'questions', label: '自定义刷题', path: '/questions' },
   { key: 'translation', label: '文本翻译', path: '/translation' },

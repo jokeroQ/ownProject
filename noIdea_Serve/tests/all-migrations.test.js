@@ -54,7 +54,7 @@ test('整库迁移按依赖准备所有表和入口，重复升级保留已保�
     const template = (await BookmarkTemplate.findByPk(1)).content;
     const templateUrls = template.flatMap(menu => menu.bookmarks.map(item => item.targetUrl));
     const bookmarks = await readBookmarks();
-    for (const url of ['/map', '/dinner', '/todos', '/reports', '/questions', '/translation', '/series']) {
+    for (const url of ['/map', '/dinner', '/todos', '/reports', '/questions', '/translation', '/series', '/memos']) {
       assert.equal(bookmarks.filter(target => target === url).length, 1, url);
       assert.equal(templateUrls.filter(target => target === url).length, 1, url);
     }

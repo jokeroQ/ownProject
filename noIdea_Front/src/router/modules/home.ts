@@ -24,6 +24,12 @@ export default [
     meta: { title: '待办清单', requiresAuth: true },
   },
   {
+    path: '/memos',
+    name: 'memoList',
+    component: () => import('@views/memos/index.vue'),
+    meta: { title: '备忘清单', requiresAuth: true },
+  },
+  {
     path: '/series',
     name: 'seriesSearch',
     component: () => import('@views/series/index.vue'),

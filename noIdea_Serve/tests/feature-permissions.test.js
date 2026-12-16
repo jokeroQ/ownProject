@@ -28,13 +28,14 @@ test('功能权限：默认兼容、管理员授权、路由读写隔离、会�
     let session = await login('member');
     const route = `/admin/users/${member.id}/permissions`;
     await t.test('旧账号和新账号默认全部可用，管理员页面双重拦截，不泄漏凭据', async () => {
-      assert.equal(Object.keys(session.user.permissions).length, 12);
+      assert.deepEqual(session.user.permissions.memos, { view: true, edit: true });
       assert.ok(Object.values(session.user.permissions).every(access => access.view && access.edit));
       assert.equal((await request('GET', route)).status, 401);
       assert.equal((await request('GET', route, session.token)).status, 403);
       assert.equal((await request('PUT', route, session.token, { permissions: { todos: { view: false, edit: false } } })).status, 403);
       const result = await request('GET', route, operator.token);
-      assert.equal(result.status, 200); assert.equal(result.body.data.features.length, 12);
+      assert.equal(result.status, 200);
+      assert.deepEqual(result.body.data.features.map(feature => feature.key).sort(), Object.keys(session.user.permissions).sort());
       assert.ok(!JSON.stringify(result.body).includes('password'));
       assert.match(result.headers.get('cache-control'), /no-store/);
     });

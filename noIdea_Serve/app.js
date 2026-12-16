@@ -14,6 +14,7 @@ app.use('/api/menu', requireAuth, requireFeature('home', req => ['GET', 'HEAD'].
 app.use('/api/theme', requireAuth, require('./routes/themeRoutes'));
 app.use('/api/dinner', requireAuth, requireFeature('dinner'), require('./routes/dinnerRoutes'));
 app.use('/api/todos', requireAuth, requireFeature('todos'), require('./routes/todoRoutes'));
+app.use('/api/memos', requireAuth, requireFeature('memos'), require('./routes/memoRoutes'));
 app.use('/api/reports', requireAuth, requireFeature('reports'), require('./routes/reportRoutes'));
 app.use('/api/signatures', requireAuth, requireFeature('signPad'), require('./routes/signatureRoutes'));
 app.use('/api/questions', requireAuth, requireFeature('questions'), require('./routes/questionRoutes'));

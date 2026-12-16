@@ -15,6 +15,7 @@ const pages: Record<string, string> = {
   '/test': 'test',
   '/series': 'series',
   '/todos': 'todos',
+  '/memos': 'memos',
   '/reports': 'reports',
   '/questions': 'questions',
   '/translation': 'translation',
