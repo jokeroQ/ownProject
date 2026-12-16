@@ -10,6 +10,7 @@ const db = {
   TranslationHistory: require('./TranslationHistory'),
   UserTodo: require('./UserTodo'),
   UserReport: require('./UserReport'),
+  UserSignature: require('./UserSignature'),
   QuestionCategory: require('./QuestionCategory'),
   UserQuestion: require('./UserQuestion'),
   UserSeries: require('./UserSeries'),

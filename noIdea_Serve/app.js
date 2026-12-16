@@ -15,6 +15,7 @@ app.use('/api/theme', requireAuth, require('./routes/themeRoutes'));
 app.use('/api/dinner', requireAuth, requireFeature('dinner'), require('./routes/dinnerRoutes'));
 app.use('/api/todos', requireAuth, requireFeature('todos'), require('./routes/todoRoutes'));
 app.use('/api/reports', requireAuth, requireFeature('reports'), require('./routes/reportRoutes'));
+app.use('/api/signatures', requireAuth, requireFeature('signPad'), require('./routes/signatureRoutes'));
 app.use('/api/questions', requireAuth, requireFeature('questions'), require('./routes/questionRoutes'));
 app.use('/api/translation', requireAuth, requireFeature('translation'), require('./routes/translationRoutes'));
 // Source lookup and its cache are part of reading; personal library changes require edit.
@@ -27,7 +28,8 @@ app.use((error, req, res, next) => {
   if (status >= 500) console.error(error);
   const sizeMessage = req.originalUrl.startsWith('/api/flowchart') ? '流程图请求不能超过256KB'
     : req.originalUrl.startsWith('/api/chat') ? '聊天请求过大，请缩短消息内容'
-    : req.originalUrl.startsWith('/api/theme/background') ? '图片不能超过5MB' : '请求内容过大';
+    : req.originalUrl.startsWith('/api/theme/background') ? '图片不能超过5MB'
+    : req.originalUrl.startsWith('/api/signatures') ? '签名图片不能超过4MB' : '请求内容过大';
   res.status(status).json({ message: status === 413 ? sizeMessage : status >= 500 ? '服务器错误，请稍后重试' : error.message, status });
 });
 function createServer() {

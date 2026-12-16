@@ -29,6 +29,7 @@ async function main() {
     const models = require('../models'); sequelize = models.sequelize;
     await admin.query('INSERT INTO users (username,email,password,created_at) VALUES (?,?,?,NOW())', ['cara', 'cara@example.test', await require('bcryptjs').hash('browser-password', 10)]);
     await require('../migrations/user-data')(); await require('../migrations/themes')(); await require('../migrations/flowcharts')(); await require('../migrations/chat')();
+    await require('../migrations/signatures')();
     if (process.env.THEME_SETTINGS_FOCUS === 'visual-map') await require('../migrations/visual-map')();
     if (process.env.THEME_SETTINGS_FOCUS === 'workspace-features') await require('../migrations/workspace-features')();
     if (process.env.QUESTION_BANK_TEST === '1') await require('../migrations/questions')();

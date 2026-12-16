@@ -26,6 +26,7 @@
     "migrate:features": "node migrations/workspace-features.js",
     "migrate:todos": "node migrations/todos.js",
     "migrate:reports": "node migrations/reports.js",
+    "migrate:signatures": "node migrations/signatures.js",
     "migrate:questions": "node migrations/questions.js",
     "migrate:translation": "node migrations/translation.js",
     "test:translation-browser": "node tests/translation-browser.smoke.cjs",

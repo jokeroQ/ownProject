@@ -52,7 +52,7 @@ async function main() {
       return style.display === 'none' || style.visibility === 'hidden' || element.getBoundingClientRect().height === 0;
     }), undefined, { timeout: 7000 });
     const destination = path.join(artifactDirectory, `${name.replace(/[^a-zA-Z0-9_-]/g, '-')}.png`);
-    await page.screenshot({ path: destination, fullPage: true, timeout: 10000 });
+    await page.screenshot({ path: destination, fullPage: true, animations: 'disabled', timeout: 10000 });
     return destination;
   };
   const captureLayout = async (page, label) => {
@@ -129,7 +129,7 @@ async function main() {
     ({ sequelize } = require('../models'));
     await admin.query('INSERT INTO users (username,email,password,created_at) VALUES (?,?,?,NOW())',
       ['cara', 'cara@example.test', await require('bcryptjs').hash('responsive-browser-password', 10)]);
-    for (const migration of ['user-data', 'themes', 'flowcharts', 'chat']) await require(`../migrations/${migration}`)();
+    for (const migration of ['user-data', 'themes', 'flowcharts', 'chat', 'signatures']) await require(`../migrations/${migration}`)();
     server = await require('../app').start();
     server.on('connection', socket => { connections.add(socket); socket.once('close', () => connections.delete(socket)); });
     if (!server.listening) await new Promise(resolve => server.once('listening', resolve));
@@ -146,6 +146,10 @@ async function main() {
       { username: name, password: 'responsive-browser-password', email: `responsive-${index}@example.test` });
     const login = await request(null, 'POST', '/users/login', { username, password: 'responsive-browser-password' });
     const peerLogin = await request(null, 'POST', '/users/login', { username: peerName, password: 'responsive-browser-password' });
+    if (process.env.RESPONSIVE_THEME === 'dark') {
+      const theme = (await request(login.token, 'GET', '/theme')).data;
+      await request(login.token, 'PUT', '/theme', { ...theme, mode: 'dark' });
+    }
     const conversation = (await request(login.token, 'POST', '/chat/conversations', { userId: peerLogin.user.id })).data;
     await request(peerLogin.token, 'POST', `/chat/conversations/${conversation.id}/messages`,
       { clientMessageId: crypto.randomUUID(), content: 'LongUnbrokenMessage_'.repeat(80) + '\n多行内容测试。'.repeat(10) });
@@ -287,7 +291,12 @@ async function main() {
         await captureLayout(page, 'after-send');
       });
       if (selectedPages.has('signPad')) await runCase(page, 'signPad', size, async () => {
-        await page.goto(url + '/signPad'); const canvas = page.locator('canvas'); await canvas.waitFor();
+        await page.goto(url + '/signPad');
+        const canvas = page.locator('[data-signature-canvas]');
+        await canvas.waitFor({ timeout: 20000 });
+        if (process.env.RESPONSIVE_THEME === 'dark') {
+          await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+        }
         await captureLayout(page, 'page');
         await canvas.scrollIntoViewIfNeeded(); const bounds = await canvas.boundingBox();
         assert.ok(bounds.width >= 180 && bounds.height >= 100, 'Signature canvas should have usable drawing space');
@@ -305,15 +314,43 @@ async function main() {
         assert.ok(await ink() > 20, 'Resizing must preserve the signature');
         const backing = await canvas.evaluate(element => ({ width: element.width, client: element.clientWidth, dpr: devicePixelRatio }));
         assert.ok(Math.abs(backing.width - backing.client * backing.dpr) <= 3, 'Canvas backing resolution should match its displayed size');
-        const save = await prefer(page, '[data-signature-save]', page.getByRole('button', { name: '保存签名', exact: true }));
-        await reachable(save, 'save signature action'); await save.click();
-        const preview = await prefer(page, '[data-signature-preview]', page.locator('.signPad img').first()); await preview.click();
-        const previewDialog = await prefer(page, '[data-signature-preview-dialog]', page.locator('.modal-content'));
-        await previewDialog.waitFor(); await captureLayout(page, 'signature-preview'); await screenshot(page, currentCase + '-preview');
+        const save = page.locator('[data-signature-save]');
+        await reachable(save, 'save signature action');
+        const stored = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/signatures'));
+        await save.click();
+        const storedResponse = await stored;
+        assert.equal(storedResponse.status(), 201);
+        const { data: record } = await storedResponse.json();
+        assert.match(record.name, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+        const historyRow = page.locator(`[data-signature-id="${record.id}"]`);
+        const preview = historyRow.locator('[data-signature-preview]');
+        await preview.click();
+        const previewDialog = page.locator('[data-signature-preview-dialog]');
+        const image = previewDialog.getByRole('img', { name: '已保存的签名' });
+        await image.waitFor();
+        assert.ok(await image.evaluate(element => element.decode().then(() => element.naturalWidth > 0)));
+        await captureLayout(page, 'signature-preview'); await screenshot(page, currentCase + '-preview');
         const close = page.locator('[data-signature-preview-close]');
         assert.ok(await close.count(), 'Signature preview must provide a visible close button');
         await reachable(close, 'close signature preview'); await close.click(); await previewDialog.waitFor({ state: 'hidden' });
         await preview.click(); await previewDialog.waitFor(); await page.keyboard.press('Escape'); await previewDialog.waitFor({ state: 'hidden' });
+        if (size === sizes[0]) {
+          await historyRow.getByRole('button', { name: /^重命名签名/ }).click();
+          const renameDialog = page.getByRole('dialog', { name: '重命名签名' });
+          await renameDialog.getByLabel('签名名称').fill('签名历史留存验证');
+          await captureLayout(page, 'signature-rename'); await screenshot(page, currentCase + '-rename');
+          const renamed = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith(`/signatures/${record.id}`));
+          await renameDialog.getByRole('button', { name: '确认', exact: true }).click();
+          assert.equal((await renamed).status(), 200);
+          await renameDialog.waitFor({ state: 'hidden' });
+          await page.locator('[data-signature-clear]').click();
+          assert.equal(await ink(), 0);
+          await page.reload();
+          await historyRow.getByRole('button', { name: '查看签名 签名历史留存验证' }).click();
+          await image.waitFor();
+          assert.ok(await image.evaluate(element => element.decode().then(() => element.naturalWidth > 0)));
+          await page.keyboard.press('Escape'); await previewDialog.waitFor({ state: 'hidden' });
+        }
       });
       if (selectedPages.has('flowchart')) await runCase(page, 'flowchart', size, async () => {
         await page.goto(url + '/flowchart'); await page.locator('[data-node]').first().waitFor();

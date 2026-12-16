@@ -9,90 +9,73 @@
           <p class="app-page__description">用鼠标、手指或触控笔留下签名</p>
         </div>
       </header>
-      <main ref="workspace" class="signature-workspace">
-        <div class="signature-sheet">
-          <canvas
-            ref="signatureCanvas"
-            class="signature-canvas"
-            :style="canvasStyle"
-            data-signature-canvas
-            aria-label="签名画布，可使用鼠标、手指或触控笔书写"
-          ></canvas>
-          <footer ref="signatureControls" class="signature-controls">
-            <p class="signature-hint">在画布内书写，调整窗口或旋转屏幕会保留笔迹。</p>
-            <div class="signature-actions">
-              <el-button v-edit-access="'signPad'" data-signature-clear @click="goClear"
-                >清空</el-button
-              >
-              <el-button type="primary" data-signature-save @click="goSave">保存签名</el-button>
-              <button
-                v-if="signatureImg"
-                ref="previewButton"
-                class="signature-thumbnail"
-                data-signature-preview
-                type="button"
-                aria-label="查看签名预览"
-                @click="previewSignature"
-              >
-                <img :src="signatureImg" alt="已保存的签名缩略图" /><span>查看预览</span>
-              </button>
-            </div>
-            <p class="signature-status" role="status">{{ status }}</p>
-          </footer>
-        </div>
+      <main class="signature-layout">
+        <section ref="workspace" class="signature-workspace" aria-label="签名工作区">
+          <div class="signature-sheet">
+            <canvas
+              ref="signatureCanvas"
+              class="signature-canvas"
+              :style="canvasStyle"
+              data-signature-canvas
+              aria-label="签名画布，可使用鼠标、手指或触控笔书写"
+            ></canvas>
+            <footer ref="signatureControls" class="signature-controls">
+              <p class="signature-hint" role="status">
+                {{ status || '在画布内书写，调整窗口或旋转屏幕会保留笔迹。' }}
+              </p>
+              <div class="signature-actions">
+                <el-button
+                  v-edit-access="'signPad'"
+                  :disabled="!canChangeCanvas"
+                  data-signature-clear
+                  @click="goClear"
+                >
+                  清空
+                </el-button>
+                <el-button
+                  v-edit-access="'signPad'"
+                  type="primary"
+                  :disabled="drawing"
+                  :loading="saving"
+                  data-signature-save
+                  @click="goSave"
+                >
+                  保存签名
+                </el-button>
+              </div>
+            </footer>
+          </div>
+        </section>
+        <SignatureHistory :saved="savedSignature" />
       </main>
-      <el-dialog
-        v-model="isPreview"
-        class="signature-preview-dialog app-dialog--custom-header"
-        data-signature-preview-dialog
-        title="签名预览"
-        width="760"
-        :show-close="false"
-        append-to-body
-        @closed="closePreview"
-      >
-        <template #header="{ titleId }">
-          <header class="preview-header app-dialog-header">
-            <h2 :id="titleId" class="app-dialog-title">签名预览</h2>
-            <el-tooltip content="关闭签名预览" :trigger-keys="[]"
-              ><el-button
-                class="preview-close app-icon-button"
-                data-signature-preview-close
-                :icon="Close"
-                aria-label="关闭签名预览"
-                @click="closePreview"
-            /></el-tooltip>
-          </header>
-        </template>
-        <div class="preview-image"><img :src="signatureImg" alt="已保存的签名" /></div>
-        <p class="signature-preview-note">点击空白处或按 Esc 关闭预览。</p>
-      </el-dialog>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import PageBackButton from '@/components/navigation/PageBackButton.vue';
-import { Close } from '@element-plus/icons-vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import SignaturePad, { type PointGroup } from 'signature_pad';
-import { useFeatureAccess } from '@/utils/featureAccess';
-const { canEdit } = useFeatureAccess('signPad');
-
+import { createSignature, type SignatureRecord } from '@/api/signatures';
+import PageBackButton from '@/components/navigation/PageBackButton.vue';
 import FeatureAccessHint from '@/components/permissions/FeatureAccessHint.vue';
+import { showErrorMessage } from '@/utils/errors';
+import { useFeatureAccess } from '@/utils/featureAccess';
+import SignatureHistory from './SignatureHistory.vue';
 
 defineOptions({ name: 'SignaturePage' });
 
 const router = useRouter();
 const route = useRoute();
+const { canEdit } = useFeatureAccess('signPad');
 const workspace = ref<HTMLElement | null>(null);
 const signatureControls = ref<HTMLElement | null>(null);
 const signatureCanvas = ref<HTMLCanvasElement | null>(null);
-const previewButton = ref<HTMLButtonElement | null>(null);
-const signatureImg = ref('');
-const isPreview = ref(false);
-const status = ref('签名仅保留在当前页面');
+const savedSignature = ref<SignatureRecord | null>(null);
+const saving = ref(false);
+const drawing = ref(false);
+const canChangeCanvas = computed(() => canEdit.value && !saving.value && !drawing.value);
+const status = ref('');
 const canvasSize = ref({ width: 0, height: 0 });
 const canvasStyle = computed(() => ({
   width: `${canvasSize.value.width}px`,
@@ -117,7 +100,7 @@ function resizeCanvas() {
   resizeFrame = 0;
   const canvas = signatureCanvas.value;
   const area = workspace.value;
-  if (!canvas || !area || disposed) return;
+  if (!canvas || !area || disposed || drawing.value) return;
   // A consistent aspect ratio preserves the shape and size after repeated rotations.
   const gap = parseFloat(getComputedStyle(canvas.parentElement!).rowGap) || 0;
   const availableHeight = Math.max(
@@ -152,6 +135,8 @@ function resizeCanvas() {
     minWidth: 1,
     maxWidth: 2.5,
   });
+  signaturePad.addEventListener('beginStroke', beginStroke);
+  signaturePad.addEventListener('endStroke', endStroke);
   if (!canEdit.value) signaturePad.off();
   if (data.length) signaturePad.fromData(scaleSignature(data, scale));
 }
@@ -174,27 +159,78 @@ function goBack() {
       typeof route.query.fromCategory === 'string' ? { category: route.query.fromCategory } : {},
   });
 }
+function syncStrokeState() {
+  drawing.value = false;
+}
+function beginStroke(event: Event) {
+  if (!canChangeCanvas.value) {
+    event.preventDefault();
+    return;
+  }
+  drawing.value = true;
+  status.value = '';
+}
+function endStroke() {
+  syncStrokeState();
+  scheduleResize();
+}
 function goClear() {
-  if (!canEdit.value) return;
+  if (!canChangeCanvas.value) return;
   signaturePad?.clear();
-  signatureImg.value = '';
   status.value = '画布已清空';
 }
-function goSave() {
-  if (!signaturePad || signaturePad.isEmpty()) {
+
+async function exportSignature(canvas: HTMLCanvasElement) {
+  let output = canvas;
+  const maxWidth = 2200;
+  if (canvas.width > maxWidth) {
+    output = document.createElement('canvas');
+    output.width = maxWidth;
+    output.height = Math.round((canvas.height * maxWidth) / canvas.width);
+    const context = output.getContext('2d');
+    if (!context) throw new Error('无法生成签名图片');
+    context.drawImage(canvas, 0, 0, output.width, output.height);
+  }
+  const image = await new Promise<Blob | null>((resolve) => output.toBlob(resolve, 'image/png'));
+  if (!image) throw new Error('无法生成签名图片');
+  return image;
+}
+
+async function goSave() {
+  if (!canChangeCanvas.value) return;
+  const canvas = signatureCanvas.value;
+  if (!canvas || !signaturePad || signaturePad.isEmpty()) {
     status.value = '请先在画布内签名';
     return;
   }
-  signatureImg.value = signaturePad.toDataURL();
-  status.value = '签名预览已生成，点击缩略图查看';
+  saving.value = true;
+  status.value = '正在保存签名…';
+  try {
+    const image = await exportSignature(canvas);
+    if (disposed || !canEdit.value) return;
+    const saved = await createSignature(image);
+    if (!disposed) {
+      savedSignature.value = saved;
+      status.value = '签名已保存';
+    }
+  } catch (error) {
+    if (!disposed) {
+      status.value = '签名保存失败，请重试';
+      showErrorMessage(error, status.value);
+    }
+  } finally {
+    saving.value = false;
+  }
 }
-function previewSignature() {
-  isPreview.value = true;
-}
-function closePreview() {
-  isPreview.value = false;
-  void nextTick(() => previewButton.value?.focus());
-}
+watch(canEdit, (allowed) => {
+  if (allowed) {
+    signaturePad?.on();
+  } else {
+    signaturePad?.off();
+    syncStrokeState();
+  }
+});
+
 onMounted(() => {
   observer = new ResizeObserver(scheduleResize);
   if (workspace.value) observer.observe(workspace.value);
@@ -215,9 +251,17 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.signature-layout {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) clamp(220px, 25%, 320px);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--app-space-4);
+  min-width: 0;
+  min-height: 0;
+}
 .signature-workspace {
   display: flex;
-  flex: 1;
   align-items: center;
   justify-content: center;
   min-width: 0;
@@ -256,8 +300,7 @@ onBeforeUnmount(() => {
   width: min(100%, 720px);
   text-align: center;
 }
-.signature-hint,
-.signature-status {
+.signature-hint {
   max-width: 100%;
   margin: 0;
   color: var(--theme-muted);
@@ -276,54 +319,20 @@ onBeforeUnmount(() => {
 .signature-actions .el-button {
   margin: 0;
 }
-.signature-thumbnail {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: var(--app-button-height, 32px);
-  padding: 0 var(--app-button-padding);
-  border: 1px solid var(--el-border-color);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--theme-text);
-  font: inherit;
-  font-size: var(--app-font-control-size);
-  cursor: pointer;
-}
-.signature-thumbnail:hover {
-  border-color: var(--el-color-primary);
-  color: var(--ui-accent-text);
-}
-.signature-thumbnail:focus-visible {
-  outline: 2px solid var(--el-color-primary);
-  outline-offset: 2px;
-}
-.signature-thumbnail img {
-  width: 36px;
-  height: 24px;
-  object-fit: contain;
-  border-radius: 3px;
-  background: #fff;
-}
-.preview-image {
-  min-height: 0;
-  overflow: auto;
-  border-radius: 8px;
-  background: #fff;
-}
-.preview-image img {
-  display: block;
-  width: 100%;
-  height: auto;
-  max-height: calc(var(--app-height, 100dvh) - 160px);
-  object-fit: contain;
-}
-.signature-preview-note {
-  flex-shrink: 0;
-  margin: 12px 0 0;
-  color: var(--theme-muted);
-  font-size: var(--app-font-caption-size);
+@media (max-width: 680px) and (orientation: portrait) {
+  .signature-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows:
+      min(
+        68%,
+        calc(
+          (100vw - 2 * var(--app-page-gutter-x)) / 1.5 + var(--app-button-height) +
+            var(--app-space-8)
+        )
+      )
+      minmax(0, 1fr);
+    gap: var(--app-space-3);
+  }
 }
 @media (max-width: 600px), (max-height: 600px) {
   .signature-sheet {
@@ -335,8 +344,7 @@ onBeforeUnmount(() => {
   .signature-controls {
     gap: 8px;
   }
-  .signature-hint,
-  .signature-status {
+  .signature-hint {
     font-size: var(--app-font-caption-size);
   }
 }
@@ -346,10 +354,6 @@ onBeforeUnmount(() => {
   }
   .signature-controls {
     gap: 6px;
-  }
-  .signature-hint,
-  .signature-status {
-    font-size: var(--app-font-caption-size);
   }
 }
 </style>

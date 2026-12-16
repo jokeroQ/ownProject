@@ -7,6 +7,7 @@ const steps = [
   'visual-map',
   'todos',
   'reports',
+  'signatures',
   'questions',
   'translation',
   'series',
