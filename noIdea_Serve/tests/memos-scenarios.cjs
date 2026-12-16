@@ -22,10 +22,12 @@ module.exports = async ({ page, api, artifacts }) => {
   await page.waitForURL(url => url.pathname === '/memos');
   await page.getByText('暂无备忘', { exact: true }).waitFor();
 
-  const body = page.getByRole('region', { name: '备忘正文', exact: true });
-  const matches = body.locator('mark');
+  const body = page.getByRole('textbox', { name: '备忘正文', exact: true });
+  const matches = page.locator('.memo-highlight mark');
+  const panel = page.getByRole('region', { name: '备忘编辑区', exact: true });
+  const save = panel.getByRole('button', { name: '保存', exact: true });
   const search = page.getByRole('textbox', { name: '搜索备忘', exact: true });
-  const showing = title => page.getByRole('heading', { name: title, exact: true }).waitFor();
+  const showing = title => page.waitForFunction(value => document.querySelector('input[aria-label="备忘标题"]')?.value === value, title);
   const original = '  行程概要\nC++ 与 c++，标签 <b>原文</b>  ';
   const add = async (title, content) => {
     await page.getByRole('button', { name: '新增备忘', exact: true }).click();
@@ -37,16 +39,19 @@ module.exports = async ({ page, api, artifacts }) => {
     await editor.waitFor({ state: 'hidden' });
   };
   await add('出发准备', original);
-  assert.equal(await body.textContent(), original);
+  assert.equal(await body.inputValue(), original);
   await add('周末计划', '散步\n买菜');
   await page.getByRole('button', { name: '设为默认', exact: true }).click();
   await page.locator('.memo-item').filter({ hasText: '周末计划' }).getByText('默认', { exact: true }).waitFor();
   await page.reload();
   await showing('周末计划');
+  assert.equal(await body.getAttribute('readonly'), null);
   await search.fill('c++');
   await showing('出发准备');
   assert.deepEqual(await matches.allTextContents(), ['C++', 'c++']);
-  assert.equal(await body.textContent(), original);
+  assert.equal(await page.locator('.memo-highlight').textContent(), original);
+  await body.fill(original + '\n准备证件');
+  assert.deepEqual(await matches.allTextContents(), ['C++', 'c++']);
   await search.fill('没有这个关键词');
   await page.getByText('没有匹配的备忘', { exact: true }).waitFor();
   await search.fill('周末');
@@ -54,20 +59,32 @@ module.exports = async ({ page, api, artifacts }) => {
   assert.deepEqual(await page.locator('.memo-items mark').allTextContents(), ['周末']);
   await search.fill('');
   const longBody = '周末计划\n' + '活动安排\n'.repeat(45) + '散步买菜 '.repeat(110);
-  await page.getByRole('button', { name: '编辑备忘', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: '编辑备忘', exact: true });
-  assert.equal(await editor.getByLabel('正文', { exact: true }).inputValue(), '散步\n买菜');
-  await editor.getByLabel('标题', { exact: true }).fill('周末安排');
-  await editor.getByLabel('正文', { exact: true }).fill(longBody);
-  await editor.getByRole('button', { name: '保存', exact: true }).click();
-  await editor.waitFor({ state: 'hidden' });
+  await body.fill(longBody);
+  await page.locator('.memo-item').filter({ hasText: '出发准备' }).click();
+  assert.equal(await body.inputValue(), original + '\n准备证件');
+  await page.getByRole('button', { name: '返回收藏', exact: true }).click();
+  const discard = page.getByRole('dialog', { name: '放弃修改', exact: true });
+  await discard.getByRole('button', { name: '继续编辑', exact: true }).click();
+  await discard.waitFor({ state: 'hidden' });
+  assert.equal(await body.inputValue(), original + '\n准备证件');
+  const saved = page.waitForResponse(response => response.request().method() === 'PUT' && /\/memos\/[\da-f-]+$/.test(response.url()));
+  await body.press('Control+s');
+  assert.equal((await saved).status(), 200);
+  await page.locator('.memo-item').filter({ hasText: '周末计划' }).click();
+  assert.equal(await body.inputValue(), longBody);
+  await page.getByRole('textbox', { name: '备忘标题', exact: true }).fill('周末安排');
+  await save.click();
   await page.locator('.memo-item').filter({ hasText: '周末安排' }).waitFor();
   await page.reload();
   await showing('周末安排');
-  assert.equal(await body.textContent(), longBody);
+  assert.equal(await body.inputValue(), longBody);
   await search.fill('买菜');
   await matches.first().waitFor();
-  await page.waitForFunction(() => document.querySelector('.memo-content')?.scrollTop > 0);
+  await page.waitForFunction(() => {
+    const editor = document.querySelector('textarea[aria-label="备忘正文"]');
+    const highlight = document.querySelector('.memo-highlight');
+    return editor?.scrollTop > 0 && editor.scrollTop === highlight?.scrollTop;
+  });
   for (const mode of ['light', 'dark']) {
     await page.evaluate(async mode => {
       const theme = await import('/src/utils/theme.ts');
@@ -79,8 +96,8 @@ module.exports = async ({ page, api, artifacts }) => {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await showing('周末安排');
       await page.waitForFunction(() => {
-        const first = document.querySelector('.memo-content mark')?.getBoundingClientRect();
-        const pane = document.querySelector('.memo-content')?.getBoundingClientRect();
+        const first = document.querySelector('.memo-highlight mark')?.getBoundingClientRect();
+        const pane = document.querySelector('.memo-highlight')?.getBoundingClientRect();
         return first && pane && first.bottom > pane.top && first.top < pane.bottom;
       });
       await search.click({ trial: true });
@@ -135,13 +152,15 @@ module.exports = async ({ page, api, artifacts }) => {
     }, reader);
     const readerPage = await readerContext.newPage();
     await readerPage.goto(origin + '/memos');
-    await readerPage.getByRole('region', { name: '备忘正文', exact: true }).waitFor();
-    assert.equal(await readerPage.getByRole('button', { name: '编辑备忘', exact: true }).count(), 0);
+    const readOnlyBody = readerPage.getByRole('textbox', { name: '备忘正文', exact: true });
+    await readOnlyBody.waitFor();
+    assert.equal(await readOnlyBody.getAttribute('readonly'), '');
+    assert.equal(await readerPage.getByRole('button', { name: '保存', exact: true }).count(), 0);
   } finally {
     await readerContext.close();
   }
   await page.getByRole('button', { name: '返回收藏', exact: true }).click();
   await page.waitForURL(url => url.pathname === '/home' && url.searchParams.get('category') === String(category.id));
   assert.equal(new URL(page.url()).origin, origin);
-  console.log('PASS: 新增编辑、默认备忘、搜索与正文高亮、删除确认与回退、八种主题和视口组合、账号权限');
+  console.log('PASS: 默认备忘直接编辑、切换保留草稿、离开确认、快捷保存与刷新、正文实时高亮、八种主题和视口组合、账号权限');
 };

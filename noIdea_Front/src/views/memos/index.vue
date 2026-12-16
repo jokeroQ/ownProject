@@ -13,7 +13,7 @@
           type="primary"
           :icon="Plus"
           :disabled="!state || busy"
-          @click="openEditor()"
+          @click="openNewMemo"
         >
           新增备忘
         </el-button>
@@ -60,6 +60,7 @@
                   </span>
                   <span class="memo-item__status">
                     <span v-if="state.defaultId === memo.id">默认</span>
+                    <span v-if="drafts.has(memo.id)">未保存</span>
                   </span>
                 </el-button>
               </li>
@@ -71,10 +72,22 @@
           v-if="activeMemo"
           :key="activeMemo.id"
           class="memo-reader app-panel app-scroll-panel"
-          aria-label="备忘详情"
+          aria-label="备忘编辑区"
+          @keydown="saveShortcut"
         >
           <div class="app-toolbar app-panel__toolbar">
-            <h2 class="memo-title">{{ activeMemo.title }}</h2>
+            <el-input
+              v-if="canEdit"
+              v-edit-access="'memos'"
+              :model-value="activeDraft.title"
+              class="memo-title-input"
+              aria-label="备忘标题"
+              placeholder="输入备忘标题"
+              maxlength="80"
+              :readonly="busy"
+              @update:model-value="updateDraft({ title: $event })"
+            />
+            <h2 v-else class="memo-title">{{ activeMemo.title }}</h2>
             <div v-if="canEdit" class="app-toolbar__actions">
               <el-button
                 v-if="activeMemo.id !== state?.defaultId"
@@ -89,10 +102,11 @@
               <el-button
                 v-edit-access="'memos'"
                 type="primary"
-                :disabled="busy"
-                @click="openEditor(activeMemo)"
+                :disabled="!canSaveActive"
+                :loading="pending === 'save'"
+                @click="saveActiveMemo"
               >
-                编辑备忘
+                保存
               </el-button>
               <el-tooltip
                 content="删除备忘"
@@ -110,17 +124,28 @@
               </el-tooltip>
             </div>
           </div>
-          <div
-            ref="highlights"
-            class="memo-content app-scroll-panel__body"
-            role="region"
-            aria-label="备忘正文"
-            tabindex="0"
-          >
-            <template v-for="(part, index) in splitMatches(activeMemo.content)" :key="index"
-              ><mark v-if="index % 2">{{ part }}</mark
-              ><template v-else>{{ part }}</template></template
+          <div class="memo-content app-scroll-panel__body">
+            <div
+              v-if="pattern"
+              ref="highlights"
+              class="memo-writing memo-highlight"
+              aria-hidden="true"
             >
+              <template v-for="(part, index) in bodyParts" :key="index"
+                ><mark v-if="index % 2">{{ part }}</mark
+                ><template v-else>{{ part }}</template></template
+              >
+            </div>
+            <textarea
+              ref="textEditor"
+              v-model="editorContent"
+              class="app-textarea memo-writing memo-textarea"
+              aria-label="备忘正文"
+              :placeholder="canEdit ? '输入备忘正文' : '暂无正文'"
+              maxlength="8000"
+              :readonly="!canEdit || busy"
+              @scroll="syncHighlights"
+            ></textarea>
           </div>
         </section>
       </div>
@@ -128,7 +153,7 @@
 
     <el-dialog
       v-model="editorOpen"
-      :title="editingId ? '编辑备忘' : '新增备忘'"
+      title="新增备忘"
       width="520"
       append-to-body
       :close-on-click-modal="!busy"
@@ -138,13 +163,13 @@
       <form class="app-form" @submit.prevent>
         <div class="app-form-row">
           <label for="memo-title">标题</label>
-          <el-input id="memo-title" v-model="editorDraft.title" maxlength="80" :disabled="busy" />
+          <el-input id="memo-title" v-model="newDraft.title" maxlength="80" :disabled="busy" />
         </div>
         <div class="app-form-row">
           <label for="memo-body">正文</label>
           <el-input
             id="memo-body"
-            v-model="editorDraft.content"
+            v-model="newDraft.content"
             type="textarea"
             :rows="6"
             maxlength="8000"
@@ -158,9 +183,9 @@
         <el-button
           v-edit-access="'memos'"
           type="primary"
-          :disabled="!editorDraft.title.trim() || busy"
+          :disabled="!newDraft.title.trim() || busy"
           :loading="pending === 'save'"
-          @click="commitDraft(editingId, editorDraft)"
+          @click="commitDraft(null, newDraft)"
         >
           保存
         </el-button>
@@ -173,7 +198,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { Delete, Plus, Search, Star } from '@element-plus/icons-vue';
 import { ElMessageBox } from 'element-plus';
-import { useRoute, useRouter } from 'vue-router';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import PageBackButton from '@/components/navigation/PageBackButton.vue';
 import FeatureAccessHint from '@/components/permissions/FeatureAccessHint.vue';
 import {
@@ -198,12 +223,13 @@ const state = shallowRef<MemoList | null>(null);
 const loading = ref(false);
 const pending = ref<'save' | 'default' | 'delete' | null>(null);
 const busy = computed(() => pending.value !== null);
+const textEditor = ref<HTMLTextAreaElement | null>(null);
 const highlights = ref<HTMLElement | null>(null);
 const selectedId = ref<string | null>(null);
 const search = ref('');
 const editorOpen = ref(false);
-const editorDraft = reactive<MemoDraft>({ title: '', content: '' });
-const editingId = ref<string | null>(null);
+const newDraft = reactive<MemoDraft>({ title: '', content: '' });
+const drafts = reactive(new Map<string, MemoDraft>());
 const lifetime = new AbortController();
 
 const pattern = computed(() => {
@@ -228,23 +254,61 @@ const activeMemo = computed(() => {
     list[0]
   );
 });
+const activeDraft = computed(() => {
+  const memo = activeMemo.value;
+  return (memo && (drafts.get(memo.id) ?? memo)) ?? { title: '', content: '' };
+});
+const editorContent = computed({
+  get: () => activeDraft.value.content,
+  set: (content: string) => updateDraft({ content }),
+});
+const bodyParts = computed(() => splitMatches(editorContent.value));
+const canSaveActive = computed(() => {
+  const memo = activeMemo.value;
+  return (
+    canEdit.value &&
+    !busy.value &&
+    !!memo &&
+    drafts.has(memo.id) &&
+    !!activeDraft.value.title.trim()
+  );
+});
+const hasUnsavedChanges = computed(
+  () => drafts.size > 0 || (editorOpen.value && !!(newDraft.title || newDraft.content)),
+);
+
+function updateDraft(change: Partial<MemoDraft>) {
+  const memo = activeMemo.value;
+  if (!memo || !canEdit.value || busy.value) return;
+  const { title, content } = { ...activeDraft.value, ...change };
+  if (title === memo.title && content === memo.content) drafts.delete(memo.id);
+  else drafts.set(memo.id, { title, content });
+}
+
+function syncHighlights() {
+  if (highlights.value && textEditor.value) highlights.value.scrollTop = textEditor.value.scrollTop;
+}
 
 function scrollToMatch() {
   const pane = highlights.value;
-  if (!pane) return;
+  const editor = textEditor.value;
+  if (!pane || !editor) return;
   const firstMatch = pane.querySelector('mark');
-  const padding = parseFloat(getComputedStyle(pane).paddingTop);
-  pane.scrollTop = firstMatch ? firstMatch.offsetTop - padding : 0;
+  const padding = parseFloat(getComputedStyle(editor).paddingTop);
+  editor.scrollTop = firstMatch ? firstMatch.offsetTop - padding : 0;
+  syncHighlights();
 }
 
 watch(
   [() => activeMemo.value?.id, pattern],
   (_, __, onCleanup) => {
-    const pane = highlights.value;
-    if (!pane) return;
+    const editor = textEditor.value;
+    if (!highlights.value || !editor) return;
     scrollToMatch();
-    const resize = new ResizeObserver(scrollToMatch);
-    resize.observe(pane);
+    const resize = new ResizeObserver(() => {
+      if (document.activeElement !== editor) scrollToMatch();
+    });
+    resize.observe(editor);
     onCleanup(() => resize.disconnect());
   },
   { flush: 'post' },
@@ -262,12 +326,28 @@ async function loadMemos() {
   }
 }
 
-function openEditor(memo?: Memo) {
+function openNewMemo() {
   if (!canEdit.value || busy.value || !state.value) return;
-  editingId.value = memo?.id ?? null;
-  editorDraft.title = memo?.title ?? '';
-  editorDraft.content = memo?.content ?? '';
+  newDraft.title = '';
+  newDraft.content = '';
   editorOpen.value = true;
+}
+
+function saveActiveMemo() {
+  const memo = activeMemo.value;
+  if (memo && canSaveActive.value) void commitDraft(memo.id, activeDraft.value);
+}
+
+function saveShortcut(event: KeyboardEvent) {
+  if (
+    !canEdit.value ||
+    event.isComposing ||
+    !(event.ctrlKey || event.metaKey) ||
+    event.key.toLowerCase() !== 's'
+  )
+    return;
+  event.preventDefault();
+  saveActiveMemo();
 }
 
 async function commitDraft(id: string | null, draft: MemoDraft) {
@@ -279,7 +359,8 @@ async function commitDraft(id: string | null, draft: MemoDraft) {
     if (saved && !matches(saved)) search.value = '';
     selectedId.value = saved?.id ?? null;
     state.value = result;
-    editorOpen.value = false;
+    if (id) drafts.delete(id);
+    else editorOpen.value = false;
   } catch (error) {
     showErrorMessage(error, '备忘保存失败，请重试');
   } finally {
@@ -311,6 +392,7 @@ async function confirmDelete(memo: Memo) {
     }).catch(() => null);
     if (action === 'confirm' && canEdit.value) {
       state.value = await deleteMemo(memo.id);
+      drafts.delete(memo.id);
     }
   } catch (error) {
     showErrorMessage(error, '备忘删除失败，请重试');
@@ -325,8 +407,34 @@ function goBack() {
   void router.push({ name: 'home', query: category ? { category } : undefined });
 }
 
-onMounted(loadMemos);
-onBeforeUnmount(() => lifetime.abort());
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (hasUnsavedChanges.value || busy.value) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+}
+
+onBeforeRouteLeave(async (to) => {
+  if (to.name === 'login') return true;
+  if (busy.value) return false;
+  if (!hasUnsavedChanges.value) return true;
+  return ElMessageBox.confirm('还有未保存的备忘修改，要放弃这些修改吗？', '放弃修改', {
+    confirmButtonText: '放弃修改',
+    cancelButtonText: '继续编辑',
+    type: 'warning',
+  }).then(
+    () => true,
+    () => false,
+  );
+});
+onMounted(() => {
+  void loadMemos();
+  window.addEventListener('beforeunload', beforeUnload);
+});
+onBeforeUnmount(() => {
+  lifetime.abort();
+  window.removeEventListener('beforeunload', beforeUnload);
+});
 </script>
 
 <style scoped>
@@ -373,6 +481,10 @@ onBeforeUnmount(() => lifetime.abort());
 .memo-item__status:empty {
   display: none;
 }
+.memo-title-input {
+  flex: 1 1 130px;
+  min-width: 0;
+}
 .memo-title {
   min-width: 0;
   margin: 0;
@@ -387,10 +499,42 @@ onBeforeUnmount(() => lifetime.abort());
 }
 .memo-content {
   position: relative;
-  padding: var(--app-space-4);
+  margin: var(--app-space-3);
+  overflow: visible;
+  border-radius: var(--app-radius-control);
+  background: var(--app-control-bg);
+}
+.memo-writing {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--app-space-2) var(--app-space-3);
+  font: inherit;
+  font-size: var(--app-form-font-size);
   line-height: 1.65;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   white-space: pre-wrap;
+  tab-size: 4;
+}
+.memo-textarea {
+  width: 100%;
+  height: 100%;
+  resize: none;
+  background: transparent;
+}
+.memo-highlight {
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: inherit;
+  color: transparent;
+  pointer-events: none;
+}
+.memo-highlight::after {
+  content: '\200b';
+}
+.memo-highlight mark {
+  color: transparent;
 }
 mark {
   border-radius: var(--app-space-1);
