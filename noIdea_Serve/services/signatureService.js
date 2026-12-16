@@ -37,18 +37,43 @@ async function findSignature(userId, id, selectedFields) {
   return row;
 }
 
-exports.list = async (userId, { before }) => {
+function timestampCursor(value) {
+  const parts = typeof value === 'string' ? value.split('/') : [];
+  const createdAt = new Date(parts[0]);
+  if (parts.length !== 2 || Number.isNaN(createdAt.getTime()) || createdAt.toISOString() !== parts[0]) {
+    fail(400, '签名历史分页位置不正确');
+  }
+  return { createdAt, id: signatureId(parts[1]) };
+}
+
+exports.list = async (userId, { before, order, cursor }) => {
   const where = { user_id: userId };
-  if (before !== undefined) where.id = { [Op.lt]: signatureId(before) };
+  const direction = order === 'asc' ? 'ASC' : 'DESC';
+  if (order === undefined) {
+    if (cursor !== undefined) fail(400, '签名历史分页位置不正确');
+    if (before !== undefined) where.id = { [Op.lt]: signatureId(before) };
+  } else {
+    if (order !== 'asc' && order !== 'desc') fail(400, '签名历史排序方式不正确');
+    if (before !== undefined) fail(400, '签名历史分页位置不正确');
+    if (cursor !== undefined) {
+      const { createdAt, id } = timestampCursor(cursor);
+      const comparison = order === 'asc' ? Op.gt : Op.lt;
+      where[Op.or] = [
+        { created_at: { [comparison]: createdAt } },
+        { created_at: createdAt, id: { [comparison]: id } },
+      ];
+    }
+  }
   const rows = await UserSignature.findAll({
     where,
     attributes,
-    order: [['id', 'DESC']],
+    order: order === undefined ? [['id', 'DESC']] : [['created_at', direction], ['id', direction]],
     limit: pageSize + 1,
   });
   const items = rows.slice(0, pageSize).map(metadata);
   const last = rows.length > pageSize ? rows[pageSize - 1] : null;
-  return { items, nextBefore: last?.id ?? null };
+  if (order === undefined) return { items, nextBefore: last?.id ?? null };
+  return { items, nextCursor: last ? `${last.created_at.toISOString()}/${last.id}` : null };
 };
 
 exports.create = async (userId, buffer) => {

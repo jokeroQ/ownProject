@@ -298,6 +298,8 @@ async function main() {
           await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
         }
         await captureLayout(page, 'page');
+        const sort = page.getByRole('button', { name: /^签名时间排序/ });
+        await reachable(sort, 'signature history order');
         await canvas.scrollIntoViewIfNeeded(); const bounds = await canvas.boundingBox();
         assert.ok(bounds.width >= 180 && bounds.height >= 100, 'Signature canvas should have usable drawing space');
         const x = Math.max(15, bounds.x + 25), y = Math.max(15, bounds.y + 35);
@@ -481,6 +483,32 @@ async function main() {
         if (size === sizes[0]) {
           await page.reload();
           await emptyHistory.waitFor();
+          const { UserSignature } = require('../models');
+          const png = await pngResponse.body();
+          const seeded = await UserSignature.bulkCreate(Array.from({ length: 21 }, (_, index) => ({
+            user_id: login.user.id, name: `排序记录 ${index + 1}`, image: png,
+            created_at: new Date(index === 20 ? '2024-01-01T00:00:00Z' : '2024-02-01T00:00:00Z'),
+          })));
+          try {
+            await page.reload();
+            const rows = page.locator('[data-signature-id]');
+            const waitForOrder = expected => until(async () => {
+              const ids = await rows.evaluateAll(elements => elements.map(element => Number(element.dataset.signatureId)));
+              return ids.length === expected.length && ids.every((id, index) => id === expected[index]);
+            }, 'History should show the requested order and page');
+            const ascending = [seeded.at(-1).id, ...seeded.slice(0, -1).map(item => item.id)];
+            const newestPage = [...ascending].reverse().slice(0, 20);
+            await waitForOrder(newestPage);
+            await sort.click();
+            await waitForOrder(ascending.slice(0, 20));
+            await screenshot(page, currentCase + '-oldest-first');
+            await page.getByRole('button', { name: '加载更多', exact: true }).click();
+            await waitForOrder(ascending);
+            await sort.click();
+            await waitForOrder(newestPage);
+          } finally {
+            await UserSignature.destroy({ where: { id: seeded.map(item => item.id), user_id: login.user.id } });
+          }
         } else {
           assert.ok(await ink() > 20, 'Deleting history must keep ink on the canvas');
         }

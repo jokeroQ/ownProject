@@ -5,6 +5,15 @@
   >
     <header class="app-toolbar app-panel__toolbar">
       <h2 id="signature-history-heading">签名历史</h2>
+      <el-button
+        text
+        :icon="sortOrder === 'desc' ? SortDown : SortUp"
+        :aria-label="`签名时间排序，当前${sortLabel}，切换为${nextSortLabel}`"
+        :title="`切换为${nextSortLabel}`"
+        @click="toggleSort"
+      >
+        {{ sortLabel }}
+      </el-button>
     </header>
     <div
       ref="historyBody"
@@ -69,7 +78,7 @@
       <p v-else-if="!records.length" class="signature-history-state" role="status">
         {{ historyLoading ? '正在加载签名历史…' : '暂无签名记录' }}
       </p>
-      <div v-else-if="nextBefore !== null" class="signature-history-state">
+      <div v-else-if="nextCursor !== null" class="signature-history-state">
         <el-button text :loading="historyLoading" @click="loadHistory(true)">加载更多</el-button>
       </div>
     </div>
@@ -163,7 +172,15 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, watch } from 'vue';
-import { Close, CopyDocument, Delete, Download, Edit } from '@element-plus/icons-vue';
+import {
+  Close,
+  CopyDocument,
+  Delete,
+  Download,
+  Edit,
+  SortDown,
+  SortUp,
+} from '@element-plus/icons-vue';
 import { ElMessageBox } from 'element-plus';
 import { onBeforeRouteLeave } from 'vue-router';
 import {
@@ -171,6 +188,7 @@ import {
   getSignatureImage,
   getSignatures,
   renameSignature,
+  type SignatureOrder,
   type SignatureRecord,
 } from '@/api/signatures';
 import { copyPng } from '@/utils/clipboard';
@@ -181,7 +199,10 @@ import { viewportPopperOptions } from '@/utils/ui';
 const props = defineProps<{ saved: SignatureRecord | null }>();
 const { canEdit } = useFeatureAccess('signPad');
 const records = ref<SignatureRecord[]>([]);
-const nextBefore = ref<number | null>(null);
+const sortOrder = ref<SignatureOrder>('desc');
+const sortLabel = computed(() => (sortOrder.value === 'desc' ? '最新优先' : '最早优先'));
+const nextSortLabel = computed(() => (sortOrder.value === 'desc' ? '最早优先' : '最新优先'));
+const nextCursor = ref<string | null>(null);
 const historyBody = ref<HTMLElement | null>(null);
 const historyLoading = ref(true);
 const historyFailure = ref<'first' | 'more' | null>(null);
@@ -190,17 +211,21 @@ const historyActionsLocked = computed(() => historyLoading.value || deletion.val
 let historyRequest: AbortController | undefined;
 
 async function loadHistory(append = false) {
-  if (append && (historyLoading.value || nextBefore.value === null)) return;
+  if (append && (historyLoading.value || nextCursor.value === null)) return;
   historyRequest?.abort();
   const request = new AbortController();
   historyRequest = request;
   historyLoading.value = true;
   historyFailure.value = null;
   try {
-    const result = await getSignatures(append ? nextBefore.value : null, request.signal);
+    const result = await getSignatures(
+      sortOrder.value,
+      append ? nextCursor.value : null,
+      request.signal,
+    );
     if (request.signal.aborted) return;
     records.value = append ? [...records.value, ...result.items] : result.items;
-    nextBefore.value = result.nextBefore;
+    nextCursor.value = result.nextCursor;
   } catch (error) {
     if (!request.signal.aborted) {
       historyFailure.value = append ? 'more' : 'first';
@@ -209,6 +234,14 @@ async function loadHistory(append = false) {
   } finally {
     if (historyRequest === request) historyLoading.value = false;
   }
+}
+
+function toggleSort() {
+  sortOrder.value = sortOrder.value === 'desc' ? 'asc' : 'desc';
+  records.value = [];
+  nextCursor.value = null;
+  historyBody.value?.scrollTo({ top: 0 });
+  void loadHistory();
 }
 
 watch(
@@ -342,7 +375,7 @@ async function confirmDelete(record: SignatureRecord) {
     await deleteSignature(record.id);
     if (!active) return;
     records.value = records.value.filter((item) => item.id !== record.id);
-    if (historyLoading.value || (!records.value.length && nextBefore.value !== null)) {
+    if (historyLoading.value || (!records.value.length && nextCursor.value !== null)) {
       void loadHistory();
     }
     ElMessage.success('签名已删除');

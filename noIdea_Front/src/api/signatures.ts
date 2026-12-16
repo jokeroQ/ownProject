@@ -7,14 +7,20 @@ export interface SignatureRecord {
   createdAt: string;
 }
 
+export type SignatureOrder = 'asc' | 'desc';
+
 interface SignaturePage {
   items: SignatureRecord[];
-  nextBefore: number | null;
+  nextCursor: string | null;
 }
 
-export async function getSignatures(before: number | null, signal: AbortSignal) {
+export async function getSignatures(
+  order: SignatureOrder,
+  cursor: string | null,
+  signal: AbortSignal,
+) {
   const response = await apiClient.get<ApiResponse<SignaturePage>>('/signatures', {
-    params: { before },
+    params: { order, cursor },
     signal,
   });
   return response.data.data;

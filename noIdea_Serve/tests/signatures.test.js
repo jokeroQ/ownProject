@@ -98,9 +98,10 @@ test('签名历史按账号保存、分页、预览、重命名及删除', { tim
       assert.deepEqual(Buffer.from(await response.arrayBuffer()), image);
     });
 
-    await t.test('签名按保存顺序连续翻页，且保持账号隔离', async () => {
-      await UserSignature.bulkCreate(Array.from({ length: 21 }, (_, index) => ({
+    await t.test('时间顺序与倒序在同秒记录间连续翻页，且保持账号隔离', async () => {
+      const seeded = await UserSignature.bulkCreate(Array.from({ length: 21 }, (_, index) => ({
         user_id: owner.user.id, name: `分页记录 ${index + 1}`, image: png,
+        created_at: new Date(index === 20 ? '2024-01-01T00:00:00Z' : '2024-02-01T00:00:00Z'),
       })));
       const first = await list(owner.token);
       const second = await list(owner.token, `?before=${first.nextBefore}`);
@@ -111,8 +112,21 @@ test('签名历史按账号保存、分页、预览、重命名及删除', { tim
       assert.equal(new Set(ids).size, 22);
       assert.deepEqual(ids, [...ids].sort((a, b) => b - a));
       assert.equal(ids.at(-1), record.id);
+      const expectedAscending = [seeded.at(-1).id, ...seeded.slice(0, -1).map(item => item.id), record.id];
+      for (const order of ['asc', 'desc']) {
+        const firstByTime = await list(owner.token, `?order=${order}`);
+        assert.equal(firstByTime.items.length, 20);
+        assert.ok(firstByTime.nextCursor);
+        const remaining = await list(owner.token, `?${new URLSearchParams({ order, cursor: firstByTime.nextCursor })}`);
+        assert.equal(remaining.nextCursor, null);
+        const expected = order === 'asc' ? expectedAscending : [...expectedAscending].reverse();
+        assert.deepEqual([...firstByTime.items, ...remaining.items].map(item => item.id), expected);
+      }
       assert.equal((await request('GET', '/signatures?before=invalid', owner.token)).status, 400);
+      assert.equal((await request('GET', '/signatures?order=invalid', owner.token)).status, 400);
+      assert.equal((await request('GET', '/signatures?order=asc&cursor=invalid', owner.token)).status, 400);
       assert.deepEqual((await list(operator.token)).items, []);
+      assert.deepEqual(await list(operator.token, '?order=asc'), { items: [], nextCursor: null });
       assert.equal((await request('GET', `/signatures/${record.id}/image`, operator.token)).status, 404);
       assert.equal((await request('PATCH', `/signatures/${record.id}`, operator.token, { name: '他人记录' })).status, 404);
       assert.equal((await request('DELETE', `/signatures/${record.id}`, operator.token)).status, 404);
@@ -140,6 +154,7 @@ test('签名历史按账号保存、分页、预览、重命名及删除', { tim
       assert.equal(response.status, 200);
       const reader = await login(username);
       assert.equal((await list(reader.token)).items.length, 20);
+      assert.equal((await list(reader.token, '?order=desc')).items[0].id, record.id);
       assert.equal((await request('GET', `/signatures/${record.id}/image`, reader.token)).status, 200);
       assert.equal((await request('POST', '/signatures', reader.token, png)).status, 403);
       assert.equal((await request('PATCH', `/signatures/${record.id}`, reader.token, { name: '无权修改' })).status, 403);
