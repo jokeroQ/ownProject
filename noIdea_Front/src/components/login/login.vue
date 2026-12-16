@@ -15,12 +15,15 @@
           <el-input v-model="formLabelAlign.username" />
         </el-form-item>
         <el-form-item label="密码">
-          <el-input
-            v-model="formLabelAlign.password"
-            type="password"
-            show-password
-            class="input-fixed-width"
-          />
+          <div class="app-form-field">
+            <el-input
+              v-model="formLabelAlign.password"
+              type="password"
+              show-password
+              aria-describedby="login-password-help"
+            />
+            <p id="login-password-help" class="app-form-help">默认情况下密码与用户名一致</p>
+          </div>
         </el-form-item>
         <div class="btnGroup app-auth-actions">
           <el-button @click="goRegister">注册</el-button>
