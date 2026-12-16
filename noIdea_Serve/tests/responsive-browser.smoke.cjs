@@ -376,12 +376,56 @@ async function main() {
         assert.match(record.name, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
         const historyRow = page.locator(`[data-signature-id="${record.id}"]`);
         const preview = historyRow.locator('[data-signature-preview]');
+        const originalImage = page.waitForResponse(response => response.request().method() === 'GET' &&
+          response.url().endsWith(`/signatures/${record.id}/image`));
         await preview.click();
         const previewDialog = page.locator('[data-signature-preview-dialog]');
         const image = previewDialog.getByRole('img', { name: '已保存的签名' });
         await image.waitFor();
         assert.ok(await image.evaluate(element => element.decode().then(() => element.naturalWidth > 0)));
+        const imageBounds = await image.boundingBox();
+        const bodyBounds = await previewDialog.locator('.el-dialog__body').boundingBox();
+        assert.ok(imageBounds.height > 0 && imageBounds.y + imageBounds.height <= bodyBounds.y + bodyBounds.height + 1,
+          'Show the full signature with the download and clipboard actions present');
+        const pngResponse = await originalImage;
+        assert.equal(pngResponse.status(), 200);
+        const downloadImage = previewDialog.getByRole('link', { name: '下载 PNG', exact: true });
+        const copyImage = previewDialog.getByRole('button', { name: '复制图片', exact: true });
+        await reachable(downloadImage, 'download signature action');
+        await reachable(copyImage, 'copy signature action');
         await captureLayout(page, 'signature-preview'); await screenshot(page, currentCase + '-preview');
+        if (size === sizes[0]) {
+          const png = await pngResponse.body();
+          const [download] = await Promise.all([page.waitForEvent('download'), downloadImage.click()]);
+          assert.equal(download.suggestedFilename(), `签名-${record.name.replaceAll(':', '-')}.png`);
+          assert.deepEqual(fs.readFileSync(await download.path()), png, 'Download must retain the PNG bytes');
+
+          // Inspect the real ClipboardItem without changing the host's clipboard.
+          await page.evaluate(() => {
+            window.signatureClipboardTest = { denied: false, copied: null };
+            Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+              write: async ([item]) => {
+                if (window.signatureClipboardTest.denied) throw new DOMException('Denied', 'NotAllowedError');
+                const active = navigator.userActivation.isActive;
+                const blob = await item.getType('image/png');
+                window.signatureClipboardTest.copied = {
+                  active, types: item.types, bytes: Array.from(new Uint8Array(await blob.arrayBuffer())),
+                };
+              },
+            } });
+          });
+          await copyImage.click();
+          await page.getByText('签名图片已复制', { exact: true }).waitFor();
+          const copied = await page.evaluate(() => window.signatureClipboardTest.copied);
+          assert.equal(copied.active, true);
+          assert.deepEqual(copied.types, ['image/png']);
+          assert.deepEqual(Buffer.from(copied.bytes), png, 'Clipboard must contain the selected PNG');
+          await page.evaluate(() => { window.signatureClipboardTest.denied = true; });
+          await copyImage.click();
+          await page.getByText('未能复制图片，可使用「下载 PNG」。', { exact: true }).waitFor();
+          assert.ok(await downloadImage.isVisible(), 'Download remains available after denied clipboard access');
+          await page.evaluate(() => { delete navigator.clipboard; delete window.signatureClipboardTest; });
+        }
         const close = page.locator('[data-signature-preview-close]');
         assert.ok(await close.count(), 'Signature preview must provide a visible close button');
         await reachable(close, 'close signature preview'); await close.click(); await previewDialog.waitFor({ state: 'hidden' });

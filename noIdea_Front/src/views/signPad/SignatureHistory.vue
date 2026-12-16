@@ -102,13 +102,26 @@
     </template>
     <p v-if="previewRecord" class="signature-preview-name">{{ previewRecord.name }}</p>
     <div v-if="previewImage" class="preview-image">
-      <img :src="previewImage" alt="已保存的签名" />
+      <img :src="previewImage.url" alt="已保存的签名" />
     </div>
     <p v-else-if="previewLoading" class="app-loading-state" role="status">正在读取签名…</p>
     <div v-else-if="previewFailed" class="signature-history-state">
       <span role="status">签名图片加载失败</span>
       <el-button text @click="loadPreview()">重试</el-button>
     </div>
+    <template v-if="previewImage && previewRecord" #footer>
+      <el-button
+        tag="a"
+        :icon="Download"
+        :href="previewImage.url"
+        :download="signatureFileName(previewRecord.name)"
+      >
+        下载 PNG
+      </el-button>
+      <el-button type="primary" :icon="CopyDocument" :loading="copying" @click="copySignatureImage">
+        复制图片
+      </el-button>
+    </template>
   </el-dialog>
 
   <el-dialog
@@ -149,8 +162,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
-import { Close, Delete, Edit } from '@element-plus/icons-vue';
+import { computed, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, watch } from 'vue';
+import { Close, CopyDocument, Delete, Download, Edit } from '@element-plus/icons-vue';
 import { ElMessageBox } from 'element-plus';
 import { onBeforeRouteLeave } from 'vue-router';
 import {
@@ -160,6 +173,7 @@ import {
   renameSignature,
   type SignatureRecord,
 } from '@/api/signatures';
+import { copyPng } from '@/utils/clipboard';
 import { showErrorMessage } from '@/utils/errors';
 import { useFeatureAccess } from '@/utils/featureAccess';
 import { viewportPopperOptions } from '@/utils/ui';
@@ -208,9 +222,10 @@ watch(
 
 const previewVisible = ref(false);
 const previewRecord = ref<SignatureRecord | null>(null);
-const previewImage = ref<string | null>(null);
+const previewImage = shallowRef<{ blob: Blob; url: string } | null>(null);
 const previewLoading = ref(false);
 const previewFailed = ref(false);
+const copying = ref(false);
 let previewRequest: AbortController | undefined;
 
 function stopPreviewRequest() {
@@ -220,7 +235,7 @@ function stopPreviewRequest() {
 
 function clearPreview() {
   stopPreviewRequest();
-  if (previewImage.value) URL.revokeObjectURL(previewImage.value);
+  if (previewImage.value) URL.revokeObjectURL(previewImage.value.url);
   previewImage.value = null;
   previewRecord.value = null;
 }
@@ -235,7 +250,7 @@ async function loadPreview() {
   previewFailed.value = false;
   try {
     const blob = await getSignatureImage(record.id, request.signal);
-    if (!request.signal.aborted) previewImage.value = URL.createObjectURL(blob);
+    if (!request.signal.aborted) previewImage.value = { blob, url: URL.createObjectURL(blob) };
   } catch (error) {
     if (!request.signal.aborted) {
       previewFailed.value = true;
@@ -251,6 +266,26 @@ function openPreview(record: SignatureRecord) {
   previewRecord.value = record;
   previewVisible.value = true;
   void loadPreview();
+}
+
+function signatureFileName(name: string) {
+  const safeName = name
+    .replace(/[<>:"/\\|?*]/g, '-')
+    .replace(/\.png$/i, '')
+    .replace(/[.\s]+$/, '');
+  return `签名-${safeName || '图片'}.png`;
+}
+
+async function copySignatureImage() {
+  const image = previewImage.value;
+  if (!image || copying.value) return;
+  copying.value = true;
+  // Keep the clipboard write in the click handler by reusing the loaded PNG.
+  const copied = await copyPng(image.blob);
+  copying.value = false;
+  if (!previewVisible.value || previewImage.value !== image) return;
+  if (copied) ElMessage.success('签名图片已复制');
+  else ElMessage.warning('未能复制图片，可使用「下载 PNG」。');
 }
 
 const renameVisible = ref(false);

@@ -22,3 +22,12 @@ export async function copyText(text: string): Promise<boolean> {
     if (active instanceof HTMLElement) active.focus({ preventScroll: true });
   }
 }
+
+export async function copyPng(image: Blob): Promise<boolean> {
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
+    return true;
+  } catch {
+    return false;
+  }
+}
