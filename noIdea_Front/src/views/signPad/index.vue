@@ -53,7 +53,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import SignaturePad, { type PointGroup } from 'signature_pad';
 import { createSignature, type SignatureRecord } from '@/api/signatures';
@@ -224,28 +224,41 @@ async function goSave() {
 }
 watch(canEdit, (allowed) => {
   if (allowed) {
-    signaturePad?.on();
+    if (observer) signaturePad?.on();
   } else {
     signaturePad?.off();
     syncStrokeState();
   }
 });
 
-onMounted(() => {
+function startCanvas() {
+  if (observer) return;
   observer = new ResizeObserver(scheduleResize);
   if (workspace.value) observer.observe(workspace.value);
   if (signatureControls.value) observer.observe(signatureControls.value);
   window.addEventListener('resize', scheduleResize);
   watchPixelRatio();
+  if (canEdit.value) signaturePad?.on();
   resizeCanvas();
-});
-onBeforeUnmount(() => {
-  disposed = true;
+}
+function pauseCanvas() {
   observer?.disconnect();
+  observer = null;
   cancelAnimationFrame(resizeFrame);
+  resizeFrame = 0;
   window.removeEventListener('resize', scheduleResize);
   pixelRatioQuery?.removeEventListener('change', onPixelRatioChange);
+  pixelRatioQuery = null;
   signaturePad?.off();
+  syncStrokeState();
+}
+
+onMounted(startCanvas);
+onActivated(startCanvas);
+onDeactivated(pauseCanvas);
+onBeforeUnmount(() => {
+  disposed = true;
+  pauseCanvas();
   signaturePad = null;
 });
 </script>

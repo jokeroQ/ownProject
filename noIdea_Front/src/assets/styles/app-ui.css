@@ -79,7 +79,7 @@ html .el-dialog.app-dialog--custom-header .el-dialog__header {
   left: max(20px, env(safe-area-inset-left));
 }
 .app-page {
-  height: var(--app-height);
+  height: var(--app-page-height, var(--app-height));
   min-width: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -126,6 +126,14 @@ html .el-dialog.app-dialog--custom-header .el-dialog__header {
 }
 .app-page__content--contained > .app-page__header {
   margin-bottom: 0;
+}
+@media (max-height: 700px) {
+  .workspace-content > .app-page--contained {
+    --app-page-gutter-y: clamp(var(--app-space-2), 2vw, var(--app-space-4));
+  }
+  .workspace-content > .app-page--contained > .app-page__content--contained {
+    gap: var(--app-space-2);
+  }
 }
 .app-scroll-panel {
   display: flex;

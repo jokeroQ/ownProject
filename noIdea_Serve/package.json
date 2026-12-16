@@ -42,7 +42,8 @@
     "migrate:series-playback": "node migrations/series-playback.js",
     "import:series": "node scripts/import-series.js",
     "collect:series": "node scripts/collect-series.js",
-    "test:features-browser": "node tests/workspace-features-browser.smoke.cjs"
+    "test:features-browser": "node tests/workspace-features-browser.smoke.cjs",
+    "test:workspace-tabs-browser": "node tests/workspace-tabs-browser.smoke.cjs"
   },
   "keywords": [],
   "author": "",

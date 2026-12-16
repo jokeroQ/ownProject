@@ -11,7 +11,14 @@ import IconsResolver from 'unplugin-icons/resolver';
 export default defineConfig({
   cacheDir: process.env.VITE_CACHE_DIR || 'node_modules/.vite',
   optimizeDeps: {
-    include: ['echarts/core', 'echarts/components', 'echarts/renderers', 'echarts/charts'],
+    include: [
+      'echarts/core',
+      'echarts/components',
+      'echarts/renderers',
+      'echarts/charts',
+      // The lazy reports route imports these styles through the component resolver.
+      'element-plus/es/components/date-picker/style/css',
+    ],
   },
   server: {
     watch: {

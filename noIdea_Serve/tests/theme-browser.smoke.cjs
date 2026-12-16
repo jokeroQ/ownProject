@@ -331,7 +331,9 @@ async function main() {
     const sidebarStyle = await page.locator('.el-aside').evaluate(element => ({ color: getComputedStyle(element).color, background: getComputedStyle(element).backgroundColor }));
     assert.equal(sidebarStyle.color, 'rgb(233, 237, 242)');
     assert.equal(sidebarStyle.background, 'rgba(27, 30, 35, 0.97)');
-    assert.equal(await page.locator('.full-height').evaluate(element => Math.round(element.getBoundingClientRect().height)), 900);
+    const tabsHeight = (await page.getByRole('navigation', { name: '已打开的页面' }).boundingBox()).height;
+    const homeHeight = (await page.locator('.full-height').boundingBox()).height;
+    assert.equal(Math.round(tabsHeight + homeHeight), 900);
     if (process.env.THEME_SCREENSHOT) await page.screenshot({ path: process.env.THEME_SCREENSHOT, fullPage: true });
     await page.goto(url + '/chat');
     await assertWatermark('cara');

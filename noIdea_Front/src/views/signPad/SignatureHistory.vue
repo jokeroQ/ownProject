@@ -149,7 +149,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
 import { Close, Delete, Edit } from '@element-plus/icons-vue';
 import { ElMessageBox } from 'element-plus';
 import { onBeforeRouteLeave } from 'vue-router';
@@ -320,6 +320,11 @@ async function confirmDelete(record: SignatureRecord) {
 
 onMounted(() => void loadHistory());
 onBeforeRouteLeave((to) => to.name === 'login' || !deletion.value || deletion.value.confirmed);
+onDeactivated(() => {
+  previewVisible.value = false;
+  renameVisible.value = false;
+  clearPreview();
+});
 onBeforeUnmount(() => {
   active = false;
   historyRequest?.abort();

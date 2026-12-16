@@ -684,7 +684,7 @@ const logout = async () => {
 .full-height {
   --home-gutter: 24px;
   width: 100%;
-  height: var(--app-height, 100dvh);
+  height: var(--app-page-height, var(--app-height, 100dvh));
   min-width: 0;
   min-height: 0;
   padding: max(var(--home-gutter), env(safe-area-inset-top))

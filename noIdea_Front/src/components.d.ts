@@ -63,6 +63,7 @@ declare module 'vue' {
     RouterView: typeof import('vue-router')['RouterView']
     TableCellText: typeof import('./components/tables/TableCellText.vue')['default']
     ThemeSettings: typeof import('./components/theme/ThemeSettings.vue')['default']
+    WorkspacePages: typeof import('./components/navigation/WorkspacePages.vue')['default']
   }
   export interface ComponentCustomProperties {
     vLoading: typeof import('element-plus/es')['ElLoadingDirective']

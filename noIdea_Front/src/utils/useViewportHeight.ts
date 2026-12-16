@@ -12,6 +12,10 @@ export function useViewportHeight() {
       const height = Math.round(viewport?.height || window.innerHeight);
       document.documentElement.style.setProperty('--app-height', `${height}px`);
       document.documentElement.toggleAttribute('data-compact-height', height <= 500);
+      document.documentElement.toggleAttribute(
+        'data-keyboard-open',
+        window.innerHeight - height > 120,
+      );
     });
   };
   onMounted(() => {
@@ -25,5 +29,6 @@ export function useViewportHeight() {
     window.visualViewport?.removeEventListener('resize', update);
     document.documentElement.style.removeProperty('--app-height');
     document.documentElement.removeAttribute('data-compact-height');
+    document.documentElement.removeAttribute('data-keyboard-open');
   });
 }

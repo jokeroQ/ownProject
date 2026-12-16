@@ -641,7 +641,7 @@ async function load() {
       { ...query, from: query.from || '', to: query.to || '' },
       request.signal,
     );
-    if (!active || request.signal.aborted) return;
+    if (!active || route.name !== 'workReports' || request.signal.aborted) return;
     if (query.page > 1 && !result.items.length) {
       query.page = Math.max(1, Math.ceil(result.total / result.pageSize));
       await load();
@@ -649,6 +649,7 @@ async function load() {
     }
     data.value = result;
     await router.replace({
+      hash: route.hash,
       query: {
         ...route.query,
         type: query.type,

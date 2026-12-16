@@ -65,6 +65,7 @@ export default [
     component: () => import('@views/home/index.vue'),
     meta: {
       title: '首页',
+      tabTitle: '我的收藏',
       requiresAuth: true,
     },
   },
@@ -83,6 +84,7 @@ export default [
     component: () => import('@views/chat/index.vue'),
     meta: {
       title: '聊天页面',
+      tabTitle: '聊天社区',
       requiresAuth: true,
     },
   },
@@ -92,6 +94,7 @@ export default [
     component: () => import('@views/signPad/index.vue'),
     meta: {
       title: '签名板页面',
+      tabTitle: '我的签名板',
       requiresAuth: true,
     },
   },
