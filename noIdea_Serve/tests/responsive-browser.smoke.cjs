@@ -351,6 +351,43 @@ async function main() {
           assert.ok(await image.evaluate(element => element.decode().then(() => element.naturalWidth > 0)));
           await page.keyboard.press('Escape'); await previewDialog.waitFor({ state: 'hidden' });
         }
+        const remove = historyRow.getByRole('button', { name: /^删除签名 / });
+        const confirmation = page.getByRole('dialog', { name: '删除签名', exact: true });
+        await reachable(remove, 'delete signature action');
+        await remove.click();
+        const confirmDelete = confirmation.getByRole('button', { name: '删除', exact: true });
+        await confirmDelete.click({ trial: true });
+        await captureLayout(page, 'signature-delete-confirmation'); await screenshot(page, currentCase + '-delete');
+        if (size === sizes[0]) {
+          await confirmation.getByRole('button', { name: '取消', exact: true }).click();
+          await confirmation.waitFor({ state: 'hidden' });
+          assert.ok(await historyRow.isVisible(), 'Cancelling must keep the signature');
+          await page.route(api + `/signatures/${record.id}`, route => route.fulfill({
+            status: 500, headers: { 'Access-Control-Allow-Origin': '*' },
+            json: { status: 500, message: '签名服务暂不可用' },
+          }), { times: 1 });
+          await remove.click();
+          await confirmDelete.click();
+          const failure = page.getByRole('dialog', { name: '请求失败', exact: true });
+          await failure.getByText('签名服务暂不可用', { exact: true }).waitFor();
+          assert.ok(await historyRow.isVisible(), 'Failed deletion must keep the signature');
+          await failure.getByRole('button', { name: '知道了', exact: true }).click();
+          await failure.waitFor({ state: 'hidden' });
+          await remove.click();
+        }
+        const deleted = page.waitForResponse(response => response.request().method() === 'DELETE' &&
+          response.url().endsWith(`/signatures/${record.id}`));
+        await confirmDelete.click();
+        assert.equal((await deleted).status(), 200);
+        await historyRow.waitFor({ state: 'detached' });
+        const emptyHistory = page.getByText('暂无签名记录', { exact: true });
+        await emptyHistory.waitFor();
+        if (size === sizes[0]) {
+          await page.reload();
+          await emptyHistory.waitFor();
+        } else {
+          assert.ok(await ink() > 20, 'Deleting history must keep ink on the canvas');
+        }
       });
       if (selectedPages.has('flowchart')) await runCase(page, 'flowchart', size, async () => {
         await page.goto(url + '/flowchart'); await page.locator('[data-node]').first().waitFor();

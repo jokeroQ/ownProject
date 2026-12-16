@@ -83,3 +83,10 @@ exports.rename = async (userId, id, value) => {
   await UserSignature.update({ name }, { where: { id: signatureId(id), user_id: userId } });
   return metadata(await findSignature(userId, id, attributes));
 };
+
+exports.remove = async (userId, value) => {
+  const id = signatureId(value);
+  const deleted = await UserSignature.destroy({ where: { id, user_id: userId } });
+  if (!deleted) fail(404, '未找到签名记录');
+  return { id };
+};

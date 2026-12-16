@@ -7,7 +7,7 @@ const { test } = require('node:test');
 const mysql = require('mysql2/promise');
 const sharp = require('sharp');
 
-test('签名历史按账号保存、分页、预览、及重命名', { timeout: 45000 }, async t => {
+test('签名历史按账号保存、分页、预览、重命名及删除', { timeout: 45000 }, async t => {
   const database = `ownproject_test_${crypto.randomBytes(8).toString('hex')}`;
   const admin = await mysql.createConnection({
     host: process.env.DB_HOST || 'localhost',
@@ -115,9 +115,25 @@ test('签名历史按账号保存、分页、预览、及重命名', { timeout: 
       assert.deepEqual((await list(operator.token)).items, []);
       assert.equal((await request('GET', `/signatures/${record.id}/image`, operator.token)).status, 404);
       assert.equal((await request('PATCH', `/signatures/${record.id}`, operator.token, { name: '他人记录' })).status, 404);
+      assert.equal((await request('DELETE', `/signatures/${record.id}`, operator.token)).status, 404);
     });
 
-    await t.test('只读权限可查看自己的历史，无法保存或重命名', async () => {
+    await t.test('删除只影响指定签名，并发请求只成功一次', async () => {
+      const before = (await list(owner.token)).items;
+      const target = before[0];
+      const route = `/signatures/${target.id}`;
+      assert.equal((await request('DELETE', route)).status, 401);
+      assert.equal((await request('DELETE', '/signatures/0', owner.token)).status, 400);
+      const results = await Promise.all([request('DELETE', route, owner.token), request('DELETE', route, owner.token)]);
+      assert.deepEqual(results.map(response => response.status).sort(), [200, 404]);
+      assert.deepEqual((await results.find(response => response.ok).json()).data, { id: target.id });
+      assert.equal(await UserSignature.findByPk(target.id), null);
+      assert.equal((await request('GET', route + '/image', owner.token)).status, 404);
+      assert.equal((await request('PATCH', route, owner.token, { name: '已删除记录' })).status, 404);
+      assert.deepEqual((await list(owner.token)).items.slice(0, before.length - 1), before.slice(1));
+    });
+
+    await t.test('只读权限可查看自己的历史，无法保存、重命名或删除', async () => {
       const response = await request('PUT', `/admin/users/${owner.user.id}/permissions`, operator.token, {
         permissions: { signPad: { view: true, edit: false } },
       });
@@ -127,6 +143,7 @@ test('签名历史按账号保存、分页、预览、及重命名', { timeout: 
       assert.equal((await request('GET', `/signatures/${record.id}/image`, reader.token)).status, 200);
       assert.equal((await request('POST', '/signatures', reader.token, png)).status, 403);
       assert.equal((await request('PATCH', `/signatures/${record.id}`, reader.token, { name: '无权修改' })).status, 403);
+      assert.equal((await request('DELETE', `/signatures/${record.id}`, reader.token)).status, 403);
     });
   } finally {
     if (server) {

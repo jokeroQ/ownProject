@@ -27,5 +27,6 @@ router.get('/:id/image', async (req, res, next) => {
   }
 });
 router.patch('/:id', respond(req => signatures.rename(req.userId, req.params.id, req.body?.name)));
+router.delete('/:id', respond(req => signatures.remove(req.userId, req.params.id)));
 
 module.exports = router;

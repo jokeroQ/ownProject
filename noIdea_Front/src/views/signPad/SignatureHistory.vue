@@ -22,6 +22,7 @@
             data-signature-preview
             :title="record.name"
             :aria-label="`查看签名 ${record.name}`"
+            :disabled="deletion?.id === record.id"
             @click="openPreview(record)"
           >
             <span class="signature-record-name">{{ record.name }}</span>
@@ -29,7 +30,7 @@
           <el-tooltip
             v-if="canEdit"
             content="重命名"
-            :disabled="historyLoading"
+            :disabled="historyActionsLocked"
             :trigger-keys="[]"
             :popper-options="viewportPopperOptions"
           >
@@ -38,8 +39,25 @@
               class="app-icon-button"
               :icon="Edit"
               :aria-label="`重命名签名 ${record.name}`"
-              :disabled="historyLoading"
+              :disabled="historyActionsLocked"
               @click="openRename(record)"
+            />
+          </el-tooltip>
+          <el-tooltip
+            v-if="canEdit"
+            content="删除签名"
+            :disabled="historyActionsLocked"
+            :trigger-keys="[]"
+            :popper-options="viewportPopperOptions"
+          >
+            <el-button
+              v-edit-access="'signPad'"
+              class="app-icon-button"
+              :icon="Delete"
+              :aria-label="`删除签名 ${record.name}`"
+              :loading="deletion?.id === record.id && deletion.confirmed"
+              :disabled="historyActionsLocked"
+              @click="confirmDelete(record)"
             />
           </el-tooltip>
         </li>
@@ -131,9 +149,12 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Close, Edit } from '@element-plus/icons-vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { Close, Delete, Edit } from '@element-plus/icons-vue';
+import { ElMessageBox } from 'element-plus';
+import { onBeforeRouteLeave } from 'vue-router';
 import {
+  deleteSignature,
   getSignatureImage,
   getSignatures,
   renameSignature,
@@ -150,6 +171,8 @@ const nextBefore = ref<number | null>(null);
 const historyBody = ref<HTMLElement | null>(null);
 const historyLoading = ref(true);
 const historyFailure = ref<'first' | 'more' | null>(null);
+const deletion = ref<{ id: number; confirmed: boolean } | null>(null);
+const historyActionsLocked = computed(() => historyLoading.value || deletion.value !== null);
 let historyRequest: AbortController | undefined;
 
 async function loadHistory(append = false) {
@@ -237,7 +260,7 @@ let renameRecord: SignatureRecord | null = null;
 let active = true;
 
 function openRename(record: SignatureRecord) {
-  if (!canEdit.value || historyLoading.value || renaming.value) return;
+  if (!canEdit.value || historyActionsLocked.value || renaming.value) return;
   renameRecord = record;
   draftName.value = record.name;
   renameVisible.value = true;
@@ -265,7 +288,38 @@ async function saveName() {
   }
 }
 
+async function confirmDelete(record: SignatureRecord) {
+  if (!canEdit.value || historyActionsLocked.value || renaming.value) return;
+  deletion.value = { id: record.id, confirmed: false };
+  try {
+    const confirmed = await ElMessageBox.confirm(
+      `确定删除签名「${record.name}」吗？删除后无法恢复。`,
+      '删除签名',
+      {
+        type: 'warning',
+        confirmButtonText: '删除',
+        cancelButtonText: '取消',
+        confirmButtonClass: 'el-button--danger',
+      },
+    ).catch(() => false);
+    if (confirmed !== 'confirm' || !active || !canEdit.value) return;
+    deletion.value.confirmed = true;
+    await deleteSignature(record.id);
+    if (!active) return;
+    records.value = records.value.filter((item) => item.id !== record.id);
+    if (historyLoading.value || (!records.value.length && nextBefore.value !== null)) {
+      void loadHistory();
+    }
+    ElMessage.success('签名已删除');
+  } catch (error) {
+    if (active) showErrorMessage(error, '删除签名失败，请重试');
+  } finally {
+    deletion.value = null;
+  }
+}
+
 onMounted(() => void loadHistory());
+onBeforeRouteLeave((to) => to.name === 'login' || !deletion.value || deletion.value.confirmed);
 onBeforeUnmount(() => {
   active = false;
   historyRequest?.abort();

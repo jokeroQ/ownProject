@@ -41,3 +41,7 @@ export async function renameSignature(id: number, name: string) {
   });
   return response.data.data;
 }
+
+export async function deleteSignature(id: number) {
+  await apiClient.delete(`/signatures/${id}`);
+}
