@@ -37,6 +37,22 @@
           </li>
         </ul>
       </div>
+      <ElTooltip
+        v-if="toolTabs.length"
+        content="关闭全部标签并返回首页"
+        placement="bottom"
+        :show-after="250"
+        :trigger-keys="[]"
+        :popper-options="viewportPopperOptions"
+      >
+        <ElButton
+          class="app-icon-button workspace-tab__close"
+          :icon="CircleClose"
+          aria-label="关闭全部标签"
+          :disabled="closing"
+          @click="closeAllTabs"
+        />
+      </ElTooltip>
     </nav>
     <div class="workspace-content">
       <RouterView v-slot="{ Component }">
@@ -58,7 +74,7 @@ import {
   useRoute,
   useRouter,
 } from 'vue-router';
-import { Close } from '@element-plus/icons-vue';
+import { CircleClose, Close } from '@element-plus/icons-vue';
 import { ElButton, ElTooltip } from 'element-plus';
 import 'element-plus/es/components/button/style/css';
 import 'element-plus/es/components/tooltip/style/css';
@@ -141,6 +157,13 @@ async function closeTab(tab: WorkspaceTab, event: MouseEvent) {
     tabs.value.filter(({ name }) => name !== tab.name),
     hadFocus,
   );
+}
+
+async function closeAllTabs(event: MouseEvent) {
+  if (closing.value || !toolTabs.value.length) return;
+  const hadFocus = event.currentTarget === document.activeElement;
+  if (!(await navigateBeforeClosing(tabs.value[0].fullPath)) || route.name !== 'home') return;
+  updateTabsAfterClose(tabs.value.slice(0, 1), hadFocus);
 }
 
 function revealActiveTab() {

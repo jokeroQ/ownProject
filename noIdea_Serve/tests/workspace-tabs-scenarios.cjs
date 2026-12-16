@@ -14,6 +14,7 @@ module.exports = async ({ page, api, artifacts }) => {
   const home = tab('我的收藏');
   const reports = tab('工作日报');
   const signature = tab('我的签名板');
+  const closeAll = close('全部标签');
   const canvas = page.locator('[data-signature-canvas]');
   await home.waitFor();
   const token = await page.evaluate(() => localStorage.getItem('token'));
@@ -59,6 +60,7 @@ module.exports = async ({ page, api, artifacts }) => {
 
   assert.deepEqual(await labels(), ['我的收藏']);
   assert.equal(await close('我的收藏').count(), 0);
+  assert.equal(await closeAll.count(), 0);
   await openBookmark('/reports');
   await page.getByRole('button', { name: '周报', exact: true }).click();
   await page.waitForURL(url => url.searchParams.get('type') === 'weekly');
@@ -133,6 +135,9 @@ module.exports = async ({ page, api, artifacts }) => {
           document.documentElement.scrollHeight <= innerHeight + 1;
       });
       await close('我的签名板').click({ trial: true });
+      await closeAll.click({ trial: true });
+      const bulk = await closeAll.boundingBox();
+      assert.ok(bulk.x >= 0 && bulk.x + bulk.width <= viewport.width, 'Bulk close stays in the viewport');
       if (artifacts) await page.screenshot({
         path: path.join(artifacts, `${mode}-${viewport.width}x${viewport.height}.png`),
         animations: 'disabled',
@@ -150,6 +155,39 @@ module.exports = async ({ page, api, artifacts }) => {
   console.log('PASS: 完整地址恢复、五种视口及深浅色、窄屏可滚动切换');
 
   await page.setViewportSize({ width: 1280, height: 900 });
+  const homeAddress = new URL(await home.getAttribute('href'), origin).href;
+  await tab('流程图').click();
+  await page.waitForURL(url => url.pathname === '/flowchart');
+  await page.locator('[data-node]').first().waitFor();
+  await page.getByRole('button', { name: '+ 步骤', exact: true }).click();
+  const beforeClose = await labels();
+  const leaveFlowchart = page.getByRole('dialog', { name: '离开流程图', exact: true });
+  await closeAll.click();
+  await leaveFlowchart.getByRole('button', { name: '继续编辑', exact: true }).click();
+  assert.equal(new URL(page.url()).pathname, '/flowchart');
+  assert.deepEqual(await labels(), beforeClose, 'Cancelling navigation keeps every tab');
+  await closeAll.click();
+  await leaveFlowchart.getByRole('button', { name: '离开', exact: true }).click();
+  await page.waitForURL(homeAddress);
+  await closeAll.waitFor({ state: 'detached' });
+  assert.deepEqual(await labels(), ['我的收藏']);
+  await page.reload();
+  await home.waitFor();
+  assert.deepEqual(await labels(), ['我的收藏'], 'Bulk close persists on refresh');
+
+  await openBookmark('/signPad');
+  await drawSignature();
+  await home.click();
+  await page.waitForURL(url => url.pathname === '/home');
+  await closeAll.focus();
+  await closeAll.press('Enter');
+  await closeAll.waitFor({ state: 'detached' });
+  assert.deepEqual(await labels(), ['我的收藏']);
+  await openBookmark('/signPad');
+  assert.equal(await ink(), 0, 'Bulk close releases the cached canvas');
+  await page.locator('[data-signature-preview]').first().waitFor();
+  console.log('PASS: 全部关闭返回原收藏分类、取消时保留标签、首页键盘操作、刷新恢复及签名历史保留');
+
   await page.goto(origin + '/admin/users');
   await tab('用户管理').waitFor();
   await home.click();
