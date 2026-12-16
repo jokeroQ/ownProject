@@ -10,7 +10,7 @@ This template should help get you started developing with Vue 3 and TypeScript i
 
 ## 开发与代码检查
 
-新增页面、弹窗和调整 UI 前，必须阅读并遵循根目录的 [统一 UI 开发规范](../UI_GUIDELINES.md)。全局尺寸与主题在 `global-theme.css`，页面和表单公共类在 `app-ui.css`，弹窗在 `overlays.css`；不要从其他页面复制一套局部控件样式。根目录 `AGENTS.md` 已将此规范列为后续前端开发的必读要求。
+调整 UI 前先读 [统一 UI 开发规范](../UI_GUIDELINES.md)，按其中的共享样式、交互和验证要求实施。
 
 在此目录执行 `npm ci` 安装依赖，然后运行 `npm run dev`。也支持使用仓库中的 pnpm 锁文件执行 `pnpm install --frozen-lockfile`；请选择其中一种方式安装，不要混用 node_modules。
 
@@ -37,10 +37,6 @@ VS Code 安装仓库推荐的 Vue - Official、ESLint 和 Prettier 扩展，禁�
 
 在后端目录运行 `npm run test:responsive-browser` 可执行真实浏览器检查，需要本地 Playwright 和 Chrome/Chromium，并通过 `PLAYWRIGHT_MODULE`、`CHROMIUM_PATH` 指定路径。脚本读取后端 `.env` 的连接信息，使用独立随机测试库，覆盖320、390、768、1024、1366、1920像素宽度及手机横屏；测试结束会清理临时数据库和服务。可用 `RESPONSIVE_ARTIFACT_DIR` 指定报告和截图目录。
 
-## 弹窗与控件样式
-
-弹窗、确认框、下拉菜单、颜色选择和删除浮层的公共样式集中在 `src/assets/styles/overlays.css`。新增弹窗沿用 Element Plus 组件和公共规则；页面只补充业务布局，避免单独覆盖公共尺寸。确认框桌面宽度为400px，小屏幕随视口收缩，长内容保留滚动且隐藏滚动条。
-
-普通操作按钮统一为32px高，尺寸由 `global-theme.css` 中的 `--app-button-height` 与 `--app-button-padding` 控制。纯图标按钮沿用 `app-icon-button` 公共样式，无边框和底色，悬停时改变图标颜色。用户管理的返回、编辑、重置密码和翻页图标保留32px点击区域、悬停提示与无障碍名称。
+## 弹窗与控件验证
 
 在后端目录运行 `npm run test:ui-browser`，沿用上述浏览器路径配置，检查浅色和深色主题下的桌面、手机、小屏幕与横屏弹出控件。测试使用随机独立数据库并自动清理，检查边界、标题对齐、按钮高度与横向溢出；可通过 `THEME_SETTINGS_ARTIFACT_DIR` 保存报告和截图。

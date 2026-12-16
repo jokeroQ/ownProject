@@ -162,7 +162,7 @@ SERIES_PROXY_HOSTS=api.bgm.tv,lain.bgm.tv,static.tvmaze.com
 
 仅接受豆瓣、Bangumi和TVmaze指定CDN的固定图片路径，拒绝任意站点、端口和非图片数据；单图上限1MB，服务端最多4个下载并发、128张/16MB缓存，保留1小时。兼容来源防盗链，不使用用户凭据请求外站。已配置 `SERIES_PROXY_URL` 且未指定主机列表时，海报默认让 Bangumi 与 TVmaze CDN 使用该代理；显式设置 `SERIES_PROXY_HOSTS` 时需包含所需海报主机。本机已验证 TVmaze 海报直连超时、经现有代理成功，其他来源保持各自网络配置。
 
-后端 `node --test tests/series.test.js tests/series-poster.test.js tests/series-library.test.js`；前端 `npm run typecheck`、`npm run lint`、`npm run build`。
+后端 `node --test tests/series.test.js tests/series-poster.test.js tests/series-library.test.js`；前端 `npm run lint`、`npm run build`。
 
 `node --test tests/series-poster-client.test.js` 覆盖客户端缓存、共享取消、失败短暂记忆与手动重试；`node tests/series-poster-browser.smoke.cjs` 使用受控图片响应复现重复请求、502及解码失败，验证海报恢复且不出现全局错误弹窗，并检查手机/横屏和深浅色。
 

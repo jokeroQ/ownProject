@@ -38,4 +38,4 @@
 
 重复完成状态由服务器在读取、筛选、统计和排序时统一按周期计算，数据库只保留当前事项和最近的勾选周期，不为每天/每周创建副本，也不额外存储历史打卡日历。
 
-验证：后端 `npm test`；前端 `npm run lint`、`npm run typecheck`、`npm run build`。配置 `PLAYWRIGHT_MODULE`、`CHROMIUM_PATH` 后运行 `npm run test:todos-browser`，使用随机隔离测试数据库验证账号隔离、旧表升级、跨日/周周期、过期提交、清理保护、增删改查、并发局部更新、持久化和响应式布局。`THEME_FRONTEND_URL=http://localhost:5173` 可指定当前前端，`THEME_SETTINGS_ARTIFACT_DIR` 可保存截图。
+验证：后端 `npm test`；前端 `npm run lint`、`npm run build`。配置 `PLAYWRIGHT_MODULE`、`CHROMIUM_PATH` 后运行 `npm run test:todos-browser`，使用随机隔离测试数据库验证账号隔离、旧表升级、跨日/周周期、过期提交、清理保护、增删改查、并发局部更新、持久化和响应式布局。`THEME_FRONTEND_URL=http://localhost:5173` 可指定当前前端，`THEME_SETTINGS_ARTIFACT_DIR` 可保存截图。

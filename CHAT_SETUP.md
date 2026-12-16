@@ -66,4 +66,4 @@ npm run test:chat-browser
 
 浏览器脚本使用独立测试库并自行启动后端和 Vite，验证双账号收发、历史恢复、未读已读、断线补取、失败重试、分页与手机布局，结束时清理测试数据和进程。支持 `CHAT_FRONTEND_ROOT` 指定前端目录，`CHAT_FRONTEND_PORT` 指定测试端口。
 
-前端检查：`npm run typecheck`、`npm run lint`、`npm run build`；新增聊天文件也使用仓库 Prettier 配置检查。
+前端检查：`npm run lint`、`npm run build`；新增聊天文件也使用仓库 Prettier 配置检查。

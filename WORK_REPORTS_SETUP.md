@@ -44,6 +44,6 @@
 
 ## 验证
 
-后端 `npm test`，前端 `npm run lint`、`npm run typecheck`、`npm run build`。浏览器运行 `npm run test:reports-browser`，沿用项目的 `PLAYWRIGHT_MODULE`、`CHROMIUM_PATH` 环境配置，使用隔离数据库，检查迁移幂等、新用户入口、账号隔离、报告增删改、归档冲突、筛选、三种格式的真实文件下载、深浅主题与屏幕适配。`THEME_SETTINGS_ARTIFACT_DIR` 可保存截图与导出样本。文件验证读取实际 XLSX 单元格、DOCX 压缩包内的 XML，检查完整数据、中文换行、日期、文本公式、跨批次导出与格式限制。
+后端 `npm test`，前端 `npm run lint`、`npm run build`。浏览器运行 `npm run test:reports-browser`，沿用项目的 `PLAYWRIGHT_MODULE`、`CHROMIUM_PATH` 环境配置，使用隔离数据库，检查迁移幂等、新用户入口、账号隔离、报告增删改、归档冲突、筛选、三种格式的真实文件下载、深浅主题与屏幕适配。`THEME_SETTINGS_ARTIFACT_DIR` 可保存截图与导出样本。文件验证读取实际 XLSX 单元格、DOCX 压缩包内的 XML，检查完整数据、中文换行、日期、文本公式、跨批次导出与格式限制。
 
 全局滚动条已在公共主题样式统一隐藏，包括 Element Plus 自绘滚动条，滚轮、触摸、键盘和原容器的滚动行为保留。

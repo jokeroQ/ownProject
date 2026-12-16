@@ -75,7 +75,6 @@ npm run test:questions-browser
 # 前端
 cd ../noIdea_Front
 npm run lint
-npm run typecheck
 npm run build
 ```
 

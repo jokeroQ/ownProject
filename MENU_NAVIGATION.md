@@ -16,4 +16,4 @@ Home 右侧按分类连续展示书签。点击左侧分类定位到对应分区
 
 本次不新增数据库字段，不需要执行新的迁移。拉取代码后重启前后端；后端依赖应在 `noIdea_Serve` 中执行 `npm ci --include=optional` 安装。
 
-验证：前端 `npm run check`、`npm run build`；后端配置测试数据库连接后运行 `npm test`。真实浏览器测试沿用 `tests/theme-browser.smoke.cjs`，覆盖分类滚轮高亮、定位恢复、跨分类拖拽、同分类排序、手机布局及主题功能。浏览器测试依赖安装说明见 `noIdea_Serve/THEME_SETUP.md`。
+验证：前端 `npm run lint` 和 `npm run build`，全量回归时加跑 `npm run format:check`；后端配置测试数据库连接后运行 `npm test`。真实浏览器测试沿用 `tests/theme-browser.smoke.cjs`，覆盖分类滚轮高亮、定位恢复、跨分类拖拽、同分类排序、手机布局及主题功能。浏览器测试依赖安装说明见 `noIdea_Serve/THEME_SETUP.md`。

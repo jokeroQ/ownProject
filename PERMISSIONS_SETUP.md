@@ -70,4 +70,4 @@ npm start
 
 ## 验证
 
-前端 `npm run check`、`npm run build`；后端 `npm test` 使用独立测试数据库覆盖权限、迁移重跑、注册越权、跨用户隔离和原有功能。`npm run test:admin-browser` 使用隔离数据库验证管理员入口、普通账号拒绝访问、账号修改、密码重置与窄屏布局；运行时需提供可用的 Playwright（或 `PLAYWRIGHT_MODULE`）及可选的 `CHROMIUM_PATH`。
+前端 `npm run lint` 和 `npm run build`，全量回归时加跑 `npm run format:check`；后端 `npm test` 使用独立测试数据库覆盖权限、迁移重跑、注册越权、跨用户隔离和原有功能。`npm run test:admin-browser` 使用隔离数据库验证管理员入口、普通账号拒绝访问、账号修改、密码重置与窄屏布局；运行时需提供可用的 Playwright（或 `PLAYWRIGHT_MODULE`）及可选的 `CHROMIUM_PATH`。

@@ -40,7 +40,7 @@
 
 ## 检查
 
-前端执行 `npm run typecheck`、`npm run lint` 和 `npm run build`。后端 `node --test tests/workspace-features.test.js tests/user-data.test.js` 验证校验及现有数据回归。
+前端执行 `npm run lint` 和 `npm run build`。后端 `node --test tests/workspace-features.test.js tests/user-data.test.js` 验证校验及现有数据回归。
 
 设置 `PLAYWRIGHT_MODULE` 与 `CHROMIUM_PATH` 后可运行 `npm run test:features-browser`。它使用隔离测试库；可设置 `THEME_FRONTEND_URL=http://localhost:5173` 检查正在运行的前端，同时将 HTTP 和聊天 WebSocket 转发到测试后端。截图目录通过 `THEME_SETTINGS_ARTIFACT_DIR` 指定。
 

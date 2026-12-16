@@ -41,6 +41,6 @@ npm start
 
 所有接口使用现有登录认证，只按服务端会话的用户 ID 操作；保存校验节点和连线结构，入口安装与保存采用数据库事务。
 
-前端运行 `npm run check` 和 `npm run build`。后端运行 `npm test`，从 `.env` 或外部环境变量读取测试连接，账号需有创建、删除测试库的权限；测试自行创建并清理独立测试库，不使用配置中的业务库名。真实浏览器测试沿用 `tests/theme-browser.smoke.cjs`（依赖说明见 `noIdea_Serve/THEME_SETUP.md`），覆盖流程图绘制、保存恢复、导出导入、离开提醒及账号隔离。
+前端运行 `npm run lint` 和 `npm run build`，全量回归时加跑 `npm run format:check`。后端运行 `npm test`，从 `.env` 或外部环境变量读取测试连接，账号需有创建、删除测试库的权限；测试自行创建并清理独立测试库，不使用配置中的业务库名。真实浏览器测试沿用 `tests/theme-browser.smoke.cjs`（依赖说明见 `noIdea_Serve/THEME_SETUP.md`），覆盖流程图绘制、保存恢复、导出导入、离开提醒及账号隔离。
 
 在后端运行 `npm run test:flowchart-browser` 可单独验证流程图：覆盖深浅色主题下7种窗口尺寸、容器实时调整、属性面板开合、适配与手动缩放、拖动坐标、保存恢复、导入及独立 SVG 导出。使用同一浏览器依赖和随机独立测试库，通过 `THEME_SETTINGS_ARTIFACT_DIR` 指定截图与报告目录。
