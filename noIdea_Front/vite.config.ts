@@ -4,6 +4,7 @@ import AutoImport from 'unplugin-auto-import/vite';
 import Components from 'unplugin-vue-components/vite';
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers';
 import { resolve } from 'path';
+import { readdirSync, readFileSync } from 'node:fs';
 // 导入`IconsResolver`来解析图标
 import Icons from 'unplugin-icons/vite';
 import IconsResolver from 'unplugin-icons/resolver';
@@ -28,6 +29,24 @@ export default defineConfig({
   },
   plugins: [
     vue(),
+    // PDF.js requests these assets by their original names when a page needs them.
+    {
+      name: 'local-pdf-resources',
+      apply: 'build',
+      generateBundle() {
+        const root = resolve(__dirname, 'node_modules/pdfjs-dist');
+        const files = ['cmaps', 'standard_fonts', 'wasm', 'iccs'].flatMap((dir) =>
+          readdirSync(resolve(root, dir)).map((name) => dir + '/' + name),
+        );
+        for (const file of ['LICENSE', ...files]) {
+          this.emitFile({
+            type: 'asset',
+            fileName: 'pdfjs/' + file,
+            source: readFileSync(resolve(root, file)),
+          });
+        }
+      },
+    },
     AutoImport({
       imports: ['vue', 'vue-router'],
       resolvers: [ElementPlusResolver(), IconsResolver({ prefix: 'Icon' })], // 添加 IconsResolver

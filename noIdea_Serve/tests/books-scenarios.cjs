@@ -3,6 +3,52 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { normalize } = require('../services/bookCatalogService');
 
+// Print a text page and a raster-only page in memory, with distinct centre colours.
+async function makePdf(page) {
+  const source = await page.context().browser().newPage();
+  try {
+    await source.setContent(`<style>
+      @page { size: 360px 480px; margin: 0 }
+      body { margin: 0; print-color-adjust: exact }
+      section { width: 360px; height: 480px; background: #185fc8; color: white; break-after: page }
+      h1 { margin: 0; padding: 30px; font: 24px sans-serif }
+      canvas { display: block }
+    </style><section><h1>第一章 · Text page</h1></section><canvas width="360" height="480"></canvas>`);
+    await source.locator('canvas').evaluate(node => {
+      const ctx = node.getContext('2d');
+      ctx.fillStyle = '#138951'; ctx.fillRect(0, 0, node.width, node.height);
+      ctx.fillStyle = 'white'; ctx.font = '24px sans-serif'; ctx.fillText('第二章 · Image page', 30, 55);
+    });
+    return { name: 'local-reader-check.pdf', mimeType: 'application/pdf', buffer: await source.pdf({ preferCSSPageSize: true, printBackground: true }) };
+  } finally { await source.close(); }
+}
+
+async function dropFile(target, file, editable = true) {
+  const accepted = await target.evaluate((node, { name, mimeType, base64 }) => {
+    const dataTransfer = new DataTransfer();
+    const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+    dataTransfer.items.add(new File([bytes], name, { type: mimeType }));
+    const send = type => node.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    send('dragenter');
+    const canDrop = !send('dragover');
+    send('drop');
+    return canDrop;
+  }, { name: file.name, mimeType: file.mimeType, base64: file.buffer.toString('base64') });
+  if (editable) assert.ok(accepted, '拖拽目标必须阻止 dragover 的默认行为，浏览器才能接受文件');
+}
+
+async function checkPdfPage(dialog, number) {
+  const canvas = dialog.locator(`canvas[aria-label="PDF 第 ${number} 页"]`);
+  await canvas.waitFor();
+  await dialog.getByText(`第 ${number} / 2 页`, { exact: true }).waitFor();
+  const [r, g, b] = await canvas.evaluate(node => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.drawImage(node, Math.floor(node.width / 2), Math.floor(node.height / 2), 1, 1, 0, 0, 1, 1);
+    return [...ctx.getImageData(0, 0, 1, 1).data];
+  });
+  assert.ok(number === 1 ? b > r + 80 && b > g + 50 : g > r + 60 && g > b + 30, `PDF 第 ${number} 页中心像素异常 ${r},${g},${b}`);
+}
+
 module.exports = async ({ page, api, artifacts }) => {
   artifacts ||= fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'books-browser-'));
   await require('../migrations/books')();
@@ -65,8 +111,36 @@ module.exports = async ({ page, api, artifacts }) => {
   const state = async id => (await request('GET', '/series/books/library/status')).data.entries.find(entry => entry.id === id);
   const selectStatus = async (book, name) => { await card(book).locator('.el-select__wrapper').click(); const pending = saved(); await page.getByRole('option', { name, exact: true }).click(); await pending; };
   const screenshot = async name => { await page.waitForFunction(() => !document.querySelector('.dialog-fade-enter-active')); await page.screenshot({ path: path.join(artifacts, name + '.png'), fullPage: true }); };
+  // A TXT saved before PDF support had no format field and a separate page record.
+  await page.evaluate(({ userId, bookId }) => new Promise((resolve, reject) => {
+    const db = indexedDB.open('noidea-books-' + userId, 1);
+    db.onupgradeneeded = () => {
+      db.result.createObjectStore('texts').put({ name: 'legacy.txt', pages: ['旧版第一页', '旧版续读位置'] }, bookId);
+      db.result.createObjectStore('positions').put(2, bookId);
+    };
+    db.onerror = () => reject(db.error);
+    db.onsuccess = () => { db.result.close(); resolve(); };
+  }), { userId: owner.id, bookId: foreign.id });
   await page.goto(origin + '/series?view=books&fromCategory=88'); await ready();
   assert.equal(await page.locator('[data-book-id]').first().getAttribute('data-book-id'), classic.id);
+  await card(foreign).getByText('继续阅读 TXT', { exact: true }).waitFor();
+  await dropFile(card(foreign), { name: 'other.txt', mimeType: 'text/plain', buffer: Buffer.from('不得覆盖原书') });
+  await page.getByText('本书已有本机文件，请先在阅读窗口中移除。').waitFor();
+  await card(foreign).getByText('继续阅读 TXT', { exact: true }).click();
+  const legacyReader = page.getByRole('dialog', { name: foreign.title.trim(), exact: true });
+  await legacyReader.getByText('旧版续读位置').waitFor();
+  await legacyReader.getByRole('button', { name: '移除本机 TXT' }).click();
+  await page.getByRole('dialog', { name: '移除本机 TXT', exact: true }).getByRole('button', { name: '移除', exact: true }).click();
+  await legacyReader.getByText('这本书暂无公开正文').waitFor();
+  await legacyReader.getByRole('button', { name: '关闭', exact: true }).click();
+  await legacyReader.waitFor({ state: 'hidden' });
+  console.log('PASS: 旧版本 TXT 和原有页码在本机数据库升级后可正常打开');
+  await dropFile(card(classic), { name: 'not-a-book.pdf', mimeType: 'application/pdf', buffer: Buffer.from('invalid') });
+  const invalidReader = page.getByRole('dialog', { name: classic.title, exact: true });
+  await invalidReader.getByText('请选择有效的 PDF 文件。').waitFor();
+  await invalidReader.getByRole('button', { name: '关闭', exact: true }).click();
+  await invalidReader.waitFor({ state: 'hidden' });
+  assert.equal(await state(classic.id), undefined, '导入失败不得自动打开在线版本并写入进度');
   assert.ok(await page.getByRole('button', { name: '图书检索', exact: true }).getAttribute('aria-pressed') === 'true');
   assert.equal(await page.locator('.series-search').count(), 0);
   await card(novel).getByRole('button', { name: '加入书架 三体', exact: true }).click();
@@ -181,16 +255,23 @@ module.exports = async ({ page, api, artifacts }) => {
   };
   await openText();
   const input = textReader.locator('input[type=file]');
+  const dropZone = textReader.locator('.book-reader__drop');
   await textReader.getByText('这本书暂无公开正文').waitFor();
+  assert.match(await input.getAttribute('accept'), /\.pdf|application\/pdf/i);
   assert.match(await input.getAttribute('accept'), /\.txt|text\/plain/i);
   await input.setInputFiles({ name: 'empty.txt', mimeType: 'text/plain', buffer: Buffer.from('  ') });
   await textReader.getByText('文件中没有可阅读的文字。').waitFor();
+  await dropFile(dropZone, { name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7\nbroken') });
+  await textReader.getByRole('alert').filter({ hasText: /PDF/ }).waitFor();
+  await screenshot('local-pdf-invalid');
+  assert.equal(await textReader.locator('canvas').count(), 0);
   assert.equal(await state(foreign.id), undefined);
+  const pdf = await makePdf(page);
   const file = { name: 'local-reader-check.txt', mimeType: 'text/plain', buffer: Buffer.from('<script>window.__bookPwned=true</script>\r\n' + '本机正文'.repeat(1500) + '本地续读标记') };
   const leaked = [];
   page.on('request', req => {
     const data = req.postDataBuffer();
-    if (data && ['本地续读标记', file.name].some(marker => data.includes(marker))) leaked.push(req.url());
+    if (data && ['本地续读标记', file.name, pdf.name, '%PDF-', 'JVBERi0'].some(marker => data.includes(marker))) leaked.push(req.url());
   });
   pending = saved();
   const picker = page.waitForEvent('filechooser');
@@ -222,12 +303,45 @@ module.exports = async ({ page, api, artifacts }) => {
   await page.getByRole('dialog', { name: '移除本机 TXT', exact: true }).getByRole('button', { name: '移除', exact: true }).click();
   await textReader.getByText('这本书暂无公开正文').waitFor();
   assert.equal((await state(foreign.id)).readStatus, 'reading');
+  await closeText();
+  await dropFile(card(foreign), pdf);
+  await checkPdfPage(textReader, 1);
+  const pdfWidth = await textReader.locator('canvas').evaluate(node => node.clientWidth);
+  await textReader.getByRole('button', { name: '放大', exact: true }).click();
+  await page.waitForFunction(width => document.querySelector('canvas[aria-label="PDF 第 1 页"]')?.clientWidth > width, pdfWidth);
+  await textReader.getByRole('button', { name: '适应宽度', exact: true }).click();
+  await page.waitForFunction(width => document.querySelector('canvas[aria-label="PDF 第 1 页"]')?.clientWidth === width, pdfWidth);
+  await textReader.getByRole('button', { name: '阅读下一页' }).click();
+  await checkPdfPage(textReader, 2);
+  await screenshot('local-pdf-image-page');
+  await closeText();
+  await page.reload(); await ready();
+  await card(foreign).getByText('继续阅读 PDF', { exact: true }).waitFor();
+  await openText();
+  await checkPdfPage(textReader, 2);
+  await textReader.getByRole('button', { name: '阅读上一页' }).click();
+  await checkPdfPage(textReader, 1);
+  await textReader.getByRole('button', { name: '移除本机 PDF' }).click();
+  await page.getByRole('dialog', { name: '移除本机 PDF', exact: true }).getByRole('button', { name: '移除', exact: true }).click();
+  await textReader.getByText('这本书暂无公开正文').waitFor();
+  assert.equal((await state(foreign.id)).readStatus, 'reading');
   assert.equal((await state(foreign.id)).progress, null);
-  await input.setInputFiles({ name: 'GBK.txt', mimeType: 'text/plain', buffer: Buffer.from([0xd6,0xd0,0xce,0xc4]) });
+  await dropFile(dropZone, { name: 'GBK.txt', mimeType: 'text/plain', buffer: Buffer.from([0xd6,0xd0,0xce,0xc4]) });
   await body.getByText('中文', { exact: true }).waitFor();
   await closeText();
   await page.getByRole('button', { name: '发现图书', exact: true }).click(); await ready();
+  const openNovel = () => card(novel).getByRole('button', { name: '阅读 三体', exact: true }).click();
+  const closeNovel = async () => {
+    await novelReader.getByRole('button', { name: '关闭', exact: true }).click();
+    await novelReader.waitFor({ state: 'hidden' });
+  };
+  await openNovel();
+  await novelReader.locator('input[type=file]').setInputFiles(pdf);
+  await checkPdfPage(novelReader, 1);
+  await closeNovel();
+  assert.equal((await state(novel.id)).readStatus, 'read');
   assert.deepEqual(leaked, []);
+  console.log('PASS: 书卡拖入 PDF、选择 PDF、拒绝无效文件、文字和图片页渲染、刷新续读、移除保留书架、保留已读、阅读器拖入 TXT');
   console.log('PASS: 本机 TXT 导入与空文件校验、UTF-8 和 GBK、纯文本分页、在读续读、移除文件保留书架、正文与文件名不上传');
   const { UserBook } = require('../models');
   await UserBook.destroy({ where: { user_id: owner.id } });
@@ -254,6 +368,13 @@ module.exports = async ({ page, api, artifacts }) => {
       await screenshot(`reader-${mode}-${width}`);
       const box = await reader.boundingBox(); assert.ok(box.x >= -1 && box.y >= -1 && box.x + box.width <= width + 1 && box.y + box.height <= height + 1);
       await reader.getByRole('button', { name: '关闭', exact: true }).last().click(); await reader.waitFor({ state: 'hidden' });
+      await openNovel();
+      await checkPdfPage(novelReader, 1);
+      await novelReader.getByRole('button', { name: '阅读下一页' }).click({ trial: true });
+      await screenshot(`reader-pdf-${mode}-${width}`);
+      const pdfBox = await novelReader.boundingBox();
+      assert.ok(pdfBox.x >= -1 && pdfBox.y >= -1 && pdfBox.x + pdfBox.width <= width + 1 && pdfBox.y + pdfBox.height <= height + 1);
+      await closeNovel();
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });
@@ -284,11 +405,13 @@ module.exports = async ({ page, api, artifacts }) => {
   await page.evaluate(login => { localStorage.setItem('token', login.token); localStorage.setItem('user', JSON.stringify(login.user)); }, bob);
   await page.goto(origin + '/series?view=books'); await ready();
   const readOnlyWrites = writes;
-  assert.equal(await card(foreign).getByText('继续阅读 TXT').count(), 0);
+  assert.equal(await card(novel).getByText('继续阅读 PDF').count(), 0);
+  await dropFile(card(foreign), pdf, false);
   await openText();
   await textReader.getByText('这本书暂无公开正文').waitFor();
   assert.equal(await input.count(), 0);
   assert.equal(await body.count(), 0);
+  assert.equal(await textReader.locator('canvas').count(), 0);
   await closeText();
   await card(classic).getByRole('button', { name: '阅读 三國演義', exact: true }).click();
   await reader.getByText('只读模式：可阅读，进度不写入书架。', { exact: true }).waitFor();

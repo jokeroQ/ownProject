@@ -1,5 +1,10 @@
 <template>
-  <section class="book-explorer" aria-label="图书检索与个人书架">
+  <section
+    class="book-explorer"
+    aria-label="图书检索与个人书架"
+    @dragover.prevent
+    @drop.prevent="dragBookId = ''"
+  >
     <section class="app-panel book-controls">
       <div class="app-toolbar">
         <nav class="app-tabs" aria-label="图书与书架">
@@ -69,7 +74,9 @@
       </nav>
     </section>
     <p v-if="scope === 'discover'" class="book-notice">
-      优先展示可在线阅读的图书。<template v-if="canEdit">可在阅读窗口选择本机 TXT 文件。</template>
+      优先展示可在线阅读的图书。<template v-if="canEdit"
+        >可将 TXT 或 PDF 拖到对应书卡，或在阅读窗口选择文件。</template
+      >
     </p>
     <p v-if="statusError" class="app-table__notice" role="alert">
       {{ statusError }}
@@ -102,7 +109,11 @@
           v-for="book in items"
           :key="book.id"
           class="app-panel book-card"
+          :class="{ 'book-card--drop': dragBookId === book.id }"
           :data-book-id="book.id"
+          @dragover.prevent="dragOverBook($event, book)"
+          @dragleave="leaveBook($event)"
+          @drop.prevent.stop="dropOnBook($event, book)"
         >
           <button
             type="button"
@@ -234,6 +245,7 @@
       v-model:visible="readerVisible"
       :book="readerBook"
       :has-local-book="Boolean(readerBook && localBooks.has(readerBook.id))"
+      :dropped-file="droppedFile"
       :progress="readerBook ? states[readerBook.id]?.progress || null : null"
       :progress-message="progressMessage"
       @progress="saveProgress"
@@ -270,6 +282,8 @@ import BookReader from './BookReader.vue';
 import { listLocalBooks, removeLocalBook, type LocalFormat } from './localBooks';
 const userId = getCurrentUser()?.id;
 const localBooks = ref(new Map<string, LocalFormat>());
+const dragBookId = ref('');
+const droppedFile = ref<File>();
 const route = useRoute(),
   router = useRouter(),
   { canEdit } = useFeatureAccess('series');
@@ -589,13 +603,51 @@ const progressMessage = computed(() =>
           ? '正在保存阅读进度…'
           : '阅读时自动加入在读，并保存章节与页码。已读状态会保留。',
 );
-function openReader(book: Book) {
+function canDropOnBook(book: Book) {
+  return (
+    userId &&
+    canEdit.value &&
+    !statusLoading.value &&
+    !loading.value &&
+    !busy.has(book.id) &&
+    !readerVisible.value &&
+    !detailVisible.value
+  );
+}
+function dragOverBook(event: DragEvent, book: Book) {
+  if (!event.dataTransfer?.types.includes('Files')) return;
+  const accepted = canDropOnBook(book);
+  event.dataTransfer.dropEffect = accepted ? 'copy' : 'none';
+  dragBookId.value = accepted && !localBooks.value.has(book.id) ? book.id : '';
+}
+function leaveBook(event: DragEvent) {
+  if (
+    event.relatedTarget instanceof Node &&
+    (event.currentTarget as HTMLElement).contains(event.relatedTarget)
+  )
+    return;
+  dragBookId.value = '';
+}
+function dropOnBook(event: DragEvent, book: Book) {
+  dragBookId.value = '';
+  const files = event.dataTransfer?.files;
+  if (!canDropOnBook(book) || !files?.length) return;
+  if (files.length > 1) return ElMessage.warning('每次请只拖入一个文件。');
+  if (localBooks.value.has(book.id))
+    return ElMessage.warning('本书已有本机文件，请先在阅读窗口中移除。');
+  openReader(book, files[0]);
+}
+watch(readerVisible, (visible) => {
+  if (!visible) droppedFile.value = undefined;
+});
+function openReader(book: Book, file?: File) {
   if (detailVisible.value) {
     pendingReader = book;
     detailVisible.value = false;
     return;
   }
   readerBook.value = book;
+  droppedFile.value = file;
   readerVisible.value = true;
 }
 function openPendingReader() {
@@ -607,6 +659,7 @@ function saveProgress(progress: BookProgress) {
   if (readerBook.value) save(readerBook.value, { progress });
 }
 function updateLocalBook(book: Book, format: LocalFormat | null) {
+  droppedFile.value = undefined;
   if (!format) {
     localBooks.value.delete(book.id);
     return;
@@ -690,6 +743,11 @@ onBeforeUnmount(() => {
   gap: var(--app-space-3);
   padding: var(--app-space-4);
   align-content: start;
+}
+.book-card--drop {
+  border-color: var(--el-color-primary);
+  box-shadow: inset 0 0 0 1px var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
 }
 .book-cover,
 .book-detail__cover {

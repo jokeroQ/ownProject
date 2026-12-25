@@ -5,17 +5,48 @@
     :width="book?.readable || editionId || localBook ? 900 : 500"
     @update:model-value="emit('update:visible', $event)"
   >
-    <div class="book-reader">
+    <div
+      class="book-reader"
+      :class="{ 'book-reader--dragging': dragging }"
+      @dragover.prevent="dragOver"
+      @dragleave="dragLeave"
+      @drop.prevent="dropFile"
+    >
       <input
         v-if="canImport"
         ref="fileInput"
         type="file"
-        accept=".txt,text/plain"
+        accept=".txt,text/plain,.pdf,application/pdf"
         hidden
         @change="chooseFile"
       />
       <div v-if="localBook" class="app-toolbar book-reader__toolbar">
         <span class="book-reader__filename" :title="localBook.name">{{ localBook.name }}</span>
+        <div v-if="localBook.format === 'PDF'" class="app-toolbar book-reader__zoom">
+          <el-tooltip content="缩小" :trigger-keys="[]">
+            <span
+              ><el-button
+                class="app-icon-button"
+                :icon="ZoomOut"
+                aria-label="缩小"
+                :disabled="zoom <= 75"
+                @click="zoom -= 25"
+            /></span>
+          </el-tooltip>
+          <el-tooltip content="适应宽度" :trigger-keys="[]">
+            <el-button text aria-label="适应宽度" @click="zoom = 100">{{ zoom }}%</el-button>
+          </el-tooltip>
+          <el-tooltip content="放大" :trigger-keys="[]">
+            <span
+              ><el-button
+                class="app-icon-button"
+                :icon="ZoomIn"
+                aria-label="放大"
+                :disabled="zoom >= 300"
+                @click="zoom += 25"
+            /></span>
+          </el-tooltip>
+        </div>
         <el-button v-if="canEdit" text type="danger" :disabled="loading" @click="removeFile"
           >移除本机 {{ localBook.format }}</el-button
         >
@@ -63,15 +94,21 @@
       <div v-if="loading && !current" class="app-loading-state book-reader__status" role="status">
         {{ editionId || hasLocalBook || importing ? '正在读取正文…' : '正在查找可读版本…' }}
       </div>
+      <BookPdfPage
+        v-if="visible && localBook?.format === 'PDF'"
+        :pdf="localBook.pdf"
+        :page="localBook.page"
+        :zoom="zoom"
+      />
       <article
-        v-if="data || localBook"
+        v-else-if="data || localBook?.format === 'TXT'"
         ref="textElement"
         class="book-reader__text"
         tabindex="0"
         aria-label="图书正文"
         :aria-busy="loading"
       >
-        {{ localBook ? localBook.pages[localBook.page - 1] : data?.text }}
+        {{ localBook?.format === 'TXT' ? localBook.pages[localBook.page - 1] : data?.text }}
       </article>
       <div
         v-else-if="!current && !loading && !error && reading"
@@ -88,8 +125,17 @@
           }}
         </p>
       </div>
-      <div v-if="canImport && !current && (!editionId || error || importing)" class="app-toolbar">
-        <span class="app-form-help">TXT ≤ {{ fileLimits.TXT }} MB</span>
+      <div
+        v-if="canImport && !current && (!editionId || error || importing)"
+        class="book-reader__drop"
+      >
+        <el-icon aria-hidden="true"><UploadFilled /></el-icon>
+        <div class="book-reader__drop-copy">
+          <strong>{{ dragging ? '松开即可导入' : '拖入 TXT 或 PDF 文件' }}</strong>
+          <span class="app-form-help"
+            >TXT ≤ {{ fileLimits.TXT }} MB，PDF ≤ {{ fileLimits.PDF }} MB</span
+          >
+        </div>
         <el-button type="primary" :loading="importing" @click="fileInput?.click()"
           >选择文件</el-button
         >
@@ -154,7 +200,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { ElMessageBox } from 'element-plus';
-import { ArrowLeft, ArrowRight } from '@element-plus/icons-vue';
+import { ArrowLeft, ArrowRight, UploadFilled, ZoomIn, ZoomOut } from '@element-plus/icons-vue';
 import {
   bookReading,
   readBook,
@@ -175,10 +221,12 @@ import {
   type LocalBook,
   type LocalFormat,
 } from './localBooks';
+import BookPdfPage from './BookPdfPage.vue';
 const props = defineProps<{
   visible: boolean;
   book: Book | null;
   hasLocalBook: boolean;
+  droppedFile?: File;
   progress: BookProgress | null;
   progressMessage: string;
 }>();
@@ -190,6 +238,8 @@ const emit = defineEmits<{
 const { canEdit } = useFeatureAccess('series');
 const userId = getCurrentUser()?.id;
 const localBook = shallowRef<LocalBook>();
+const zoom = ref(100);
+const dragging = ref(false);
 const canImport = computed(
   () => canEdit.value && userId && !props.hasLocalBook && !localBook.value,
 );
@@ -226,18 +276,24 @@ function openEdition(id: string) {
   return load(startPosition(id));
 }
 
-async function start() {
+async function start(file?: File) {
   const book = props.book;
   if (!book || !props.visible) return;
   controller?.abort();
   data.value = null;
   localBook.value = undefined;
+  zoom.value = 100;
+  dragging.value = false;
   localNotice.value = '';
   importing.value = false;
   reading.value = null;
   editionId.value = '';
   error.value = '';
   loading.value = false;
+  if (file && canImport.value) {
+    await importFile(file);
+    return;
+  }
   const request = new AbortController();
   controller = request;
   loading.value = true;
@@ -276,6 +332,29 @@ function chooseFile(event: Event) {
   const file = input.files?.[0];
   input.value = '';
   if (file) void importFile(file);
+}
+function dragOver(event: DragEvent) {
+  if (!canImport.value || !event.dataTransfer?.types.includes('Files') || importing.value) return;
+  dragging.value = true;
+  event.dataTransfer.dropEffect = 'copy';
+}
+function dragLeave(event: DragEvent) {
+  if (
+    event.relatedTarget instanceof Node &&
+    (event.currentTarget as HTMLElement).contains(event.relatedTarget)
+  )
+    return;
+  dragging.value = false;
+}
+function dropFile(event: DragEvent) {
+  dragging.value = false;
+  const files = event.dataTransfer?.files;
+  if (!canImport.value || !files?.length || importing.value) return;
+  if (files.length !== 1) {
+    localNotice.value = '每次请只拖入一个文件。';
+    return;
+  }
+  void importFile(files[0]);
 }
 async function importFile(file: File) {
   const book = props.book;
@@ -396,7 +475,7 @@ watch(
   () => [props.visible, props.book?.id],
   () => {
     controller?.abort();
-    if (props.visible && props.book) void start();
+    if (props.visible && props.book) void start(props.droppedFile);
     else localBook.value = undefined;
   },
 );
@@ -421,10 +500,42 @@ onBeforeUnmount(() => controller?.abort());
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.book-reader__zoom {
+  gap: var(--app-space-1);
+  justify-content: center;
+}
 .book-reader__status {
   min-height: 0;
   gap: var(--app-space-1);
   padding: var(--app-space-3) 0;
+}
+.book-reader__drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--app-space-3);
+  padding: var(--app-space-4);
+  border: 1px dashed var(--el-border-color);
+  border-radius: var(--app-radius-control);
+  background: var(--app-control-bg);
+}
+.book-reader--dragging .book-reader__drop {
+  border-color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+.book-reader--dragging .book-reader__text {
+  outline: 1px dashed var(--el-color-primary);
+  outline-offset: -1px;
+}
+.book-reader__drop > .el-icon {
+  color: var(--ui-accent-text);
+  font-size: 24px;
+}
+.book-reader__drop-copy {
+  display: grid;
+  gap: var(--app-space-1);
+  flex: 1 1 155px;
 }
 .book-reader__text {
   min-height: 120px;
@@ -449,6 +560,10 @@ onBeforeUnmount(() => controller?.abort());
   justify-content: flex-end;
 }
 @media (max-width: 540px) {
+  .book-reader__zoom {
+    flex-basis: 100%;
+    order: 1;
+  }
   .book-reader__toolbar {
     gap: var(--app-space-1);
   }

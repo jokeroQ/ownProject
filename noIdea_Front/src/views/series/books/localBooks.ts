@@ -1,8 +1,15 @@
-export type LocalFormat = 'TXT';
-type StoredBook = { name: string; pages: string[] };
-export type LocalBook = StoredBook & { format: 'TXT'; page: number; totalPages: number };
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 
-export const fileLimits = { TXT: 10 };
+export type LocalFormat = 'TXT' | 'PDF';
+export type LocalBook = { name: string; page: number; totalPages: number } & (
+  | { format: 'TXT'; pages: string[] }
+  | { format: 'PDF'; pdf: PDFDocumentProxy }
+);
+type StoredBook =
+  | { name: string; format?: 'TXT'; pages: string[] }
+  | { name: string; format: 'PDF'; file: Blob };
+
+export const fileLimits = { TXT: 10, PDF: 100 };
 
 function decodeText(bytes: Uint8Array) {
   const bom = (bytes[0] << 8) | bytes[1];
@@ -46,10 +53,14 @@ async function withBooks<T>(
 ): Promise<T> {
   try {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const open = indexedDB.open('noidea-books-' + userId, 1);
-      open.onupgradeneeded = () => {
-        open.result.createObjectStore('texts');
-        open.result.createObjectStore('positions');
+      const open = indexedDB.open('noidea-books-' + userId, 2);
+      open.onupgradeneeded = (event) => {
+        if (event.oldVersion < 1) {
+          open.result.createObjectStore('texts');
+          open.result.createObjectStore('positions');
+        }
+        // Version 1 records have no format and remain readable as TXT.
+        open.transaction!.objectStore('texts').createIndex('format', 'format');
       };
       open.onerror = () => reject(open.error);
       open.onsuccess = () => resolve(open.result);
@@ -82,6 +93,17 @@ async function openFile(
 ): Promise<LocalBook> {
   signal.throwIfAborted();
   const name = book.name;
+  if (book.format === 'PDF') {
+    const { openPdf } = await import('./bookPdf');
+    const pdf = await openPdf(book.file, signal);
+    return {
+      format: 'PDF',
+      name,
+      pdf,
+      page: Math.min(position, pdf.numPages),
+      totalPages: pdf.numPages,
+    };
+  }
   return {
     format: 'TXT',
     name,
@@ -92,9 +114,15 @@ async function openFile(
 }
 
 async function prepareFile(file: File): Promise<StoredBook> {
-  if (!/\.txt$/i.test(file.name)) throw new Error('请选择 TXT 文件。');
-  if (file.size > fileLimits.TXT * 1024 * 1024) {
-    throw new Error('TXT 文件不能超过 ' + fileLimits.TXT + ' MB。');
+  const format = file.name.match(/\.(txt|pdf)$/i)?.[1].toUpperCase();
+  if (format !== 'TXT' && format !== 'PDF') throw new Error('请选择 TXT 或 PDF 文件。');
+  if (file.size > fileLimits[format] * 1024 * 1024) {
+    throw new Error(`${format} 文件不能超过 ${fileLimits[format]} MB。`);
+  }
+  if (format === 'PDF') {
+    if (!(await file.slice(0, 1024).text()).includes('%PDF-'))
+      throw new Error('请选择有效的 PDF 文件。');
+    return { name: file.name, format, file: file.slice(0, file.size, 'application/pdf') };
   }
   const bytes = await file.arrayBuffer().catch(() => {
     throw new Error('文件读取失败，请重新选择文件。');
@@ -102,7 +130,7 @@ async function prepareFile(file: File): Promise<StoredBook> {
   const text = decodeText(new Uint8Array(bytes)).replace(/\r\n?/g, '\n');
   if (/[^\P{Cc}\t\n\f]/u.test(text)) throw new Error('文件包含二进制数据，请选择纯文本文件。');
   if (!text.trim()) throw new Error('文件中没有可阅读的文字。');
-  return { name: file.name, pages: paginate(text) };
+  return { name: file.name, format, pages: paginate(text) };
 }
 
 export async function importLocalBook(
@@ -138,8 +166,12 @@ export async function getLocalBook(
 }
 
 export async function listLocalBooks(userId: number): Promise<Map<string, LocalFormat>> {
-  const keys = await withBooks(userId, 'readonly', (texts) => texts.getAllKeys());
-  return new Map(keys.result.map((key) => [String(key), 'TXT']));
+  const [keys, pdfKeys] = await withBooks(userId, 'readonly', (texts) => [
+    texts.getAllKeys(),
+    texts.index('format').getAllKeys('PDF'),
+  ]);
+  const pdf = new Set(pdfKeys.result);
+  return new Map(keys.result.map((key) => [String(key), pdf.has(key) ? 'PDF' : 'TXT']));
 }
 
 export async function setLocalPage(userId: number, bookId: string, page: number): Promise<void> {
