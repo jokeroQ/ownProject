@@ -18,6 +18,7 @@ export interface Book {
   ratingState: 'rated' | 'pending' | 'unrated';
   ratingCount: number | null;
   readable: boolean;
+  publicEditionId?: string;
 }
 export interface BookProgress {
   chapter: string;

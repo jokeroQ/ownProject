@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { normalize } = require('../services/bookCatalogService');
+
 module.exports = async ({ page, api, artifacts }) => {
   artifacts ||= fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'books-browser-'));
   await require('../migrations/books')();
@@ -18,7 +19,7 @@ module.exports = async ({ page, api, artifacts }) => {
   const classic = normalize({ id: 'wikisource:7223', title: '三國演義', authors: ['罗贯中'], summary: '公开正文，分章节阅读。' });
   const classicEntry = normalize({ id: 'douban:1071241', title: '三国演义', authors: ['罗贯中'] });
   const foreign = normalize({ id: 'openlibrary:OL1W', title: 'A very long book title '.repeat(5), authors: ['Author'], score: 4.2 });
-  let failSearch = false, failSave = false, writes = 0;
+  let failSearch = false, failSave = false, writes = 0, editionLookups = 0;
   let waitForSource;
   page.on('request', request => { if (request.method() === 'PATCH' && request.url().includes('/series/books/library/')) writes++; });
   await page.route(url => url.pathname.startsWith('/api/series/books'), async route => {
@@ -31,7 +32,10 @@ module.exports = async ({ page, api, artifacts }) => {
     if (method !== 'GET') return route.fallback();
     if (/\/reading$/.test(url.pathname)) {
       const id = decodeURIComponent(url.pathname.split('/').at(-2));
-      if (id === classicEntry.id) return reply({ edition: { id: classic.id, title: classic.title }, external: null, lookupFailed: false });
+      if (id === classicEntry.id) {
+        editionLookups++;
+        return reply({ edition: { id: classic.id, title: classic.title }, external: null, lookupFailed: false });
+      }
       const external = id === novel.id ? { url: 'https://openlibrary.org/books/OL26951073M', label: '到 Open Library 试读或借阅' } : null;
       return reply({ edition: null, external, lookupFailed: false });
     }
@@ -62,6 +66,7 @@ module.exports = async ({ page, api, artifacts }) => {
   const selectStatus = async (book, name) => { await card(book).locator('.el-select__wrapper').click(); const pending = saved(); await page.getByRole('option', { name, exact: true }).click(); await pending; };
   const screenshot = async name => { await page.waitForFunction(() => !document.querySelector('.dialog-fade-enter-active')); await page.screenshot({ path: path.join(artifacts, name + '.png'), fullPage: true }); };
   await page.goto(origin + '/series?view=books&fromCategory=88'); await ready();
+  assert.equal(await page.locator('[data-book-id]').first().getAttribute('data-book-id'), classic.id);
   assert.ok(await page.getByRole('button', { name: '图书检索', exact: true }).getAttribute('aria-pressed') === 'true');
   assert.equal(await page.locator('.series-search').count(), 0);
   await card(novel).getByRole('button', { name: '加入书架 三体', exact: true }).click();
@@ -75,7 +80,7 @@ module.exports = async ({ page, api, artifacts }) => {
   assert.equal(await detail.getByRole('button', { name: '在线阅读', exact: true }).count(), 0);
   assert.equal(await detail.getByRole('link', { name: '来源页', exact: true }).getAttribute('href'), novel.url);
   const beforeExternal = writes;
-  await detail.getByRole('button', { name: '阅读入口', exact: true }).click();
+  await detail.getByRole('button', { name: /查找版本.*导入/ }).click();
   const novelReader = page.getByRole('dialog', { name: novel.title, exact: true });
   const trial = novelReader.getByRole('link', { name: '到 Open Library 试读或借阅', exact: true });
   assert.equal(await trial.getAttribute('href'), 'https://openlibrary.org/books/OL26951073M');
@@ -124,8 +129,7 @@ module.exports = async ({ page, api, artifacts }) => {
   console.log('PASS: 保存失败不伪造成功、不自动重试；移出确认/取消和阅读进度清理；查询失败可恢复');
   const linkedReader = page.getByRole('dialog', { name: classicEntry.title, exact: true });
   const linkedButton = () => card(classicEntry).getByRole('button', { name: `阅读 ${classicEntry.title}`, exact: true });
-  await linkedButton().click();
-  pending = saved(); await linkedReader.getByRole('button', { name: '阅读维基文库版', exact: true }).click(); await pending;
+  pending = saved(); await linkedButton().click(); await pending;
   await linkedReader.getByRole('article', { name: '图书正文' }).waitFor();
   const linkedProgress = { chapter: '三國演義/第001回', page: 1, editionId: classic.id };
   assert.deepEqual((await state(classicEntry.id)).progress, linkedProgress);
@@ -133,8 +137,98 @@ module.exports = async ({ page, api, artifacts }) => {
   await linkedReader.getByRole('button', { name: '关闭', exact: true }).click(); await linkedReader.waitFor({ state: 'hidden' });
   await page.reload(); await ready(); await linkedButton().click();
   await linkedReader.getByRole('article', { name: '图书正文' }).waitFor();
+  assert.equal(editionLookups, 1, '续读应使用已保存的版本，避免重新依赖外站查找');
   await linkedReader.getByRole('button', { name: '关闭', exact: true }).click(); await linkedReader.waitFor({ state: 'hidden' });
-  console.log('PASS: 豆瓣条目选择公开版，进度保存在原条目并可刷新续读');
+  console.log('PASS: 豆瓣条目打开公开版正文，进度保存在原条目并可直接刷新续读');
+  const keywordInput = page.getByRole('textbox', { name: '图书关键词' });
+  const searchButton = page.locator('.book-search').getByRole('button', { name: '检索', exact: true });
+  await keywordInput.fill('三体');
+  await searchButton.click();
+  await ready();
+  assert.equal(await page.locator('[data-book-id]').count(), 1);
+  await page.getByRole('button', { name: '我的书架 2', exact: true }).click();
+  await ready();
+  assert.equal(await keywordInput.inputValue(), '', '进入书架不应沿用发现页关键词');
+  assert.equal(new URL(page.url()).searchParams.has('bookKeyword'), false);
+  await keywordInput.fill('刘慈欣');
+  await keywordInput.press('Enter');
+  await page.getByText('共 1 本 · 第 1 页', { exact: true }).waitFor();
+  await card(novel).waitFor();
+  await page.getByRole('button', { name: '在读 1', exact: true }).click();
+  await ready();
+  assert.equal(await keywordInput.inputValue(), '', '点击阅读状态应显示该状态下的所有图书');
+  await card(classicEntry).waitFor();
+  assert.equal(await page.locator('[data-book-id]').count(), 1);
+  assert.equal(new URL(page.url()).searchParams.get('bookList'), 'reading');
+  assert.equal(new URL(page.url()).searchParams.has('bookKeyword'), false);
+  await keywordInput.fill('不存在的书名');
+  await keywordInput.press('Enter');
+  await page.getByRole('button', { name: '清空书架搜索', exact: true }).click();
+  await ready(); await card(classicEntry).waitFor();
+  await page.getByRole('button', { name: '发现图书', exact: true }).click();
+  await ready();
+  assert.equal(await keywordInput.inputValue(), '三体');
+  await card(novel).waitFor();
+  console.log('PASS: 发现检索与书架关键词隔离，书架支持作者搜索，点击在读展示该状态的完整列表');
+  await keywordInput.fill('');
+  await keywordInput.press('Enter');
+  await ready();
+  const textReader = page.getByRole('dialog', { name: foreign.title.trim(), exact: true });
+  const openText = () => card(foreign).getByRole('button', { name: /^阅读 / }).click();
+  const closeText = async () => {
+    await textReader.getByRole('button', { name: '关闭', exact: true }).click();
+    await textReader.waitFor({ state: 'hidden' });
+  };
+  await openText();
+  const input = textReader.locator('input[type=file]');
+  await textReader.getByText('这本书暂无公开正文').waitFor();
+  assert.match(await input.getAttribute('accept'), /\.txt|text\/plain/i);
+  await input.setInputFiles({ name: 'empty.txt', mimeType: 'text/plain', buffer: Buffer.from('  ') });
+  await textReader.getByText('文件中没有可阅读的文字。').waitFor();
+  assert.equal(await state(foreign.id), undefined);
+  const file = { name: 'local-reader-check.txt', mimeType: 'text/plain', buffer: Buffer.from('<script>window.__bookPwned=true</script>\r\n' + '本机正文'.repeat(1500) + '本地续读标记') };
+  const leaked = [];
+  page.on('request', req => {
+    const data = req.postDataBuffer();
+    if (data && ['本地续读标记', file.name].some(marker => data.includes(marker))) leaked.push(req.url());
+  });
+  pending = saved();
+  const picker = page.waitForEvent('filechooser');
+  await textReader.getByRole('button', { name: '选择文件' }).click();
+  await (await picker).setFiles(file);
+  await pending;
+  const body = textReader.getByRole('article', { name: '图书正文' });
+  await body.getByText(/本机正文/).waitFor();
+  assert.equal(await page.evaluate(() => window.__bookPwned), undefined);
+  assert.equal((await state(foreign.id)).readStatus, 'reading');
+  assert.equal((await state(foreign.id)).progress, null);
+  await textReader.getByRole('button', { name: '阅读下一页' }).click();
+  await body.getByText(/本地续读标记/).waitFor();
+  await closeText();
+  await page.reload(); await ready();
+  await card(foreign).getByText('继续阅读 TXT', { exact: true }).waitFor();
+  await page.getByRole('button', { name: /^我的书架/ }).click(); await ready();
+  await page.getByRole('button', { name: '在读 2', exact: true }).click(); await ready();
+  await openText();
+  await body.getByText(/本地续读标记/).waitFor();
+  await textReader.getByText('第 2 / 2 页').waitFor();
+  await textReader.getByRole('button', { name: '阅读上一页' }).click();
+  await screenshot('local-txt-reader');
+  await page.setViewportSize({ width: 320, height: 568 });
+  await textReader.getByRole('button', { name: '阅读下一页' }).click({ trial: true });
+  await screenshot('local-txt-reader-320');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await textReader.getByRole('button', { name: '移除本机 TXT' }).click();
+  await page.getByRole('dialog', { name: '移除本机 TXT', exact: true }).getByRole('button', { name: '移除', exact: true }).click();
+  await textReader.getByText('这本书暂无公开正文').waitFor();
+  assert.equal((await state(foreign.id)).readStatus, 'reading');
+  assert.equal((await state(foreign.id)).progress, null);
+  await input.setInputFiles({ name: 'GBK.txt', mimeType: 'text/plain', buffer: Buffer.from([0xd6,0xd0,0xce,0xc4]) });
+  await body.getByText('中文', { exact: true }).waitFor();
+  await closeText();
+  await page.getByRole('button', { name: '发现图书', exact: true }).click(); await ready();
+  assert.deepEqual(leaked, []);
+  console.log('PASS: 本机 TXT 导入与空文件校验、UTF-8 和 GBK、纯文本分页、在读续读、移除文件保留书架、正文与文件名不上传');
   const { UserBook } = require('../models');
   await UserBook.destroy({ where: { user_id: owner.id } });
   await UserBook.bulkCreate(Array.from({ length: 25 }, (_, index) => ({ user_id: owner.id, book_id: `douban:${5000 + index}`, item: normalize({ id: `douban:${5000 + index}`, title: '书架分页' + index }), read_status: 'want' })));
@@ -190,6 +284,12 @@ module.exports = async ({ page, api, artifacts }) => {
   await page.evaluate(login => { localStorage.setItem('token', login.token); localStorage.setItem('user', JSON.stringify(login.user)); }, bob);
   await page.goto(origin + '/series?view=books'); await ready();
   const readOnlyWrites = writes;
+  assert.equal(await card(foreign).getByText('继续阅读 TXT').count(), 0);
+  await openText();
+  await textReader.getByText('这本书暂无公开正文').waitFor();
+  assert.equal(await input.count(), 0);
+  assert.equal(await body.count(), 0);
+  await closeText();
   await card(classic).getByRole('button', { name: '阅读 三國演義', exact: true }).click();
   await reader.getByText('只读模式：可阅读，进度不写入书架。', { exact: true }).waitFor();
   await reader.getByRole('button', { name: '关闭', exact: true }).last().click(); await reader.waitFor({ state: 'hidden' });

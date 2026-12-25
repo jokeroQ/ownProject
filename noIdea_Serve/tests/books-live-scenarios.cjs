@@ -12,6 +12,9 @@ module.exports = async ({ page, api, artifacts }) => {
   };
   const origin = new URL(page.url()).origin, errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  page.on('response', response => {
+    if (new URL(response.url()).pathname === '/api/series/poster' && !response.ok()) console.log('封面请求未成功', response.status());
+  });
   const coverLoaded = selector => page.waitForFunction(value => {
     const image = document.querySelector(value);
     return image?.complete && image.naturalWidth > 0;
@@ -22,13 +25,27 @@ module.exports = async ({ page, api, artifacts }) => {
   const dream = page.locator('[data-book-id="douban:1007305"]');
   await dream.getByRole('button', { name: '阅读 红楼梦', exact: true }).click();
   const dreamReader = page.getByRole('dialog', { name: '红楼梦', exact: true });
-  await dreamReader.getByRole('button', { name: '阅读维基文库版', exact: true }).click();
   await dreamReader.getByRole('article', { name: '图书正文' }).getByText(/作者自云/).waitFor();
   await page.screenshot({ path: path.join(artifacts, 'douban-linked-public-reading.png'), fullPage: true });
   await dreamReader.getByRole('button', { name: '关闭', exact: true }).click(); await dreamReader.waitFor({ state: 'hidden' });
   const waterMargin = await request('/series/books/wikisource:101364/content?chapter=' + encodeURIComponent('水滸傳'));
   assert.match(waterMargin.chapter, /第001回$/);
   assert.match(waterMargin.text, /話說大宋仁宗天子在位/);
+  await page.goto(origin + '/series?view=books&bookKeyword=' + encodeURIComponent('三国演义'));
+  await classic.waitFor();
+  assert.equal(await page.locator('[data-book-id]').first().getAttribute('data-book-id'), 'wikisource:7223');
+  const boxed = page.locator('[data-book-id="douban:1019568"]');
+  await boxed.getByText('在线阅读', { exact: true }).click();
+  const boxedReader = page.getByRole('dialog', { name: /三国演义/ });
+  await boxedReader.getByRole('article', { name: '图书正文' }).getByText(/話說天下大勢/).waitFor();
+  await boxedReader.getByRole('button', { name: '关闭', exact: true }).click();
+  await boxedReader.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '我的书架 2', exact: true }).click();
+  await page.getByRole('button', { name: '在读 2', exact: true }).click();
+  await page.getByText('共 2 本 · 第 1 页', { exact: true }).waitFor();
+  await dream.waitFor(); await boxed.waitFor();
+  await page.screenshot({ path: path.join(artifacts, 'reading-after-search.png'), fullPage: true });
+  console.log('PASS: 真实同名公开版优先、豆瓣套装直开正文、搜索后在读数量与两本实际图书相符');
   await page.goto(origin + '/series?view=books&bookSource=douban&bookKeyword=' + encodeURIComponent('三体'));
   const novel = page.locator('[data-book-id="douban:2567698"]');
   await novel.waitFor(); await coverLoaded('[data-book-id="douban:2567698"] img');

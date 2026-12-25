@@ -54,6 +54,23 @@ test('图书聚合来源独立降级、分页与有界缓存，不虚构缺失�
   const offline = createBookCatalog({ fetchText: async () => { throw new Error('offline'); } });
   assert.equal((await offline.search({})).unavailable, true);
 });
+test('公开正文在超时预算内重试一次临时网关故障，遇到限流或取消则停止', async () => {
+  for (const mode of ['recover', 'rate-limit', 'abort']) {
+    let calls = 0;
+    const controller = new AbortController();
+    const service = createBookCatalog({ fetchText: async (_url, options) => {
+      calls++;
+      if (mode === 'abort') controller.abort();
+      if (calls === 1) throw Object.assign(new Error(mode), { upstreamStatus: mode === 'rate-limit' ? 429 : 503 });
+      assert.ok(options.timeoutMs <= 10000);
+      return JSON.stringify(wiki('短篇', '<p>短篇正文</p>'));
+    } });
+    const result = service.read('wikisource:1', {}, controller.signal);
+    if (mode === 'recover') assert.equal((await result).text, '短篇正文');
+    else await assert.rejects(result, new RegExp(mode));
+    assert.equal(calls, mode === 'recover' ? 2 : 1);
+  }
+});
 test('短中文书名编码为字段检索，豆瓣建议不误称没有评分', async () => {
   const urls = [];
   const service = createBookCatalog({ fetchText: async url => {
@@ -65,6 +82,47 @@ test('短中文书名编码为字段检索，豆瓣建议不误称没有评分',
   assert.equal(result.items[0].ratingState, 'pending');
   assert.equal(urls.find(url => url.hostname === 'openlibrary.org').searchParams.get('q'), 'title:"三体"');
   assert.equal(urls.find(url => url.hostname === 'zh.wikisource.org').searchParams.get('srsearch'), 'intitle:"三体"');
+});
+test('聚合检索优先展示同名公开版，合并繁简重定向且不把带续集名的书关联到原作', async () => {
+  const service = createBookCatalog({ fetchText: async url => {
+    const { hostname, searchParams } = new URL(url);
+    if (hostname === 'book.douban.com') return JSON.stringify([
+      { id: '1', type: 'b', title: '三国演义（全二册）' },
+      { id: '2', type: 'b', title: '三国演义（续篇）' },
+    ]);
+    if (hostname === 'openlibrary.org') return JSON.stringify({ docs: [] });
+    assert.equal(searchParams.get('titles'), '三国演义');
+    assert.equal(searchParams.get('srsearch'), 'intitle:"三国演义"');
+    const page = { ns: 0, pageid: 7223, title: '三國演義' };
+    return JSON.stringify({ query: { pages: [page], search: [page, { pageid: 123, title: '三国演义公司民事判决书' }] } });
+  } });
+  const { items } = await service.search({ keyword: '《三国演义》（全二册）' });
+  assert.deepEqual(items.map(row => row.id), ['wikisource:7223', 'douban:1', 'douban:2']);
+  assert.equal(items[1].publicEditionId, 'wikisource:7223');
+  assert.equal(items[2].publicEditionId, undefined);
+  assert.equal(normalize(items[1]).publicEditionId, undefined, '客户端提交的版本提示不得写入图书资料');
+});
+test('豆瓣套装匹配公开正文，史记的旧版本目录可直接打开卷一，其他消歧页不自动关联', async () => {
+  const title = '史記 (維基文庫點校本)', chapter = title + '/卷001';
+  const service = createBookCatalog({ fetchText: async url => {
+    const { hostname, pathname, searchParams } = new URL(url);
+    if (hostname === 'book.douban.com') return html.replace('三体', pathname.includes('/1/') ? '史记（全十册）' : '同名书（下册）');
+    if (hostname === 'openlibrary.org') return JSON.stringify({ docs: [] });
+    if (searchParams.get('action') === 'parse') {
+      if (searchParams.get('page') === chapter) return JSON.stringify(wiki(chapter, '<p>卷一正文</p>'));
+      assert.equal(searchParams.get('pageid'), '7534');
+      const root = wiki(title, '<p>版本目录</p>');
+      root.parse.links = [{ ns: 0, exists: '', '*': chapter }];
+      return JSON.stringify(root);
+    }
+    const name = searchParams.get('titles');
+    assert.ok(['史记', '同名书（下册）'].includes(name));
+    return JSON.stringify({ query: { pages: [{ ns: 0, title: name, pageid: name === '史记' ? 11062697 : 10, pageprops: { disambiguation: '' } }], search: [] } });
+  } });
+  assert.equal((await service.search({ keyword: '史记', source: 'wikisource' })).items[0].id, 'wikisource:11062697');
+  assert.deepEqual((await service.reading('douban:1')).edition, { id: 'wikisource:11062697', title });
+  assert.equal((await service.read('wikisource:11062697', { chapter: '史記' })).text, '卷一正文');
+  assert.equal((await service.reading('douban:2')).edition, null);
 });
 test('公开正文剔除脚本和导航，保留段落；章节只允许当前作品目录中的条目', async () => {
   const source = wiki('三國演義', '<div id="headerContainer">导航</div><table class="ws-header"><tr><td>上一回 下一回</td></tr></table><script>恶意脚本</script><p>第一段</p><p>第二段</p>');
@@ -85,6 +143,21 @@ test('公开正文剔除脚本和导航，保留段落；章节只允许当前�
   await assert.rejects(service.read('douban:1'), { status: 404 });
   await assert.rejects(service.read('wikisource:7223', { page: '-1' }), { status: 400 });
   assert.equal(requests.length, 2, 'Unrelated chapters cannot trigger arbitrary upstream requests');
+});
+
+test('短篇集按目录顺序直开独立篇目，保留自序且拒绝目录外链接', async () => {
+  const root = wiki('吶喊', '<div class="ws-summary"><a href="/wiki/a" title="狂人日記">狂人日記</a><a href="/wiki/b" title="孔乙己">孔乙己</a></div><p>自序</p><a href="/wiki/c" title="野草">野草</a>');
+  root.parse.links = ['孔乙己', '狂人日記', '野草'].map(title => ({ ns: 0, exists: '', '*': title }));
+  const service = createBookCatalog({ fetchText: async url => {
+    const page = new URL(url).searchParams.get('page');
+    return JSON.stringify(page ? wiki(page, '<p>短篇正文</p>') : root);
+  } });
+  const first = await service.read('wikisource:7931');
+  assert.deepEqual(first.chapters, ['吶喊', '狂人日記', '孔乙己']);
+  assert.equal(first.chapter, '狂人日記');
+  assert.equal(first.text, '短篇正文');
+  assert.match((await service.read('wikisource:7931', { chapter: '吶喊' })).text, /自序/);
+  await assert.rejects(service.read('wikisource:7931', { chapter: '野草' }), { status: 400 });
 });
 
 test('水浒传旧书架目录位置可以续读到公开版本第一回', async () => {

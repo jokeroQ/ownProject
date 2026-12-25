@@ -2,11 +2,25 @@
   <el-dialog
     :model-value="visible"
     :title="book?.title || '图书阅读'"
-    :width="book?.readable || editionId ? 900 : 500"
+    :width="book?.readable || editionId || localBook ? 900 : 500"
     @update:model-value="emit('update:visible', $event)"
   >
     <div class="book-reader">
-      <div v-if="book" class="app-toolbar book-reader__toolbar">
+      <input
+        v-if="canImport"
+        ref="fileInput"
+        type="file"
+        accept=".txt,text/plain"
+        hidden
+        @change="chooseFile"
+      />
+      <div v-if="localBook" class="app-toolbar book-reader__toolbar">
+        <span class="book-reader__filename" :title="localBook.name">{{ localBook.name }}</span>
+        <el-button v-if="canEdit" text type="danger" :disabled="loading" @click="removeFile"
+          >移除本机 {{ localBook.format }}</el-button
+        >
+      </div>
+      <div v-else-if="book" class="app-toolbar book-reader__toolbar">
         <label v-if="data" for="book-chapter">章节</label>
         <el-select
           v-if="data"
@@ -27,6 +41,14 @@
         <a :href="originalUrl" target="_blank" rel="noopener noreferrer">{{
           editionId ? '查看原文' : '图书来源页'
         }}</a>
+        <el-button
+          v-if="canImport && data"
+          text
+          :loading="importing"
+          :disabled="loading"
+          @click="fileInput?.click()"
+          >导入文件</el-button
+        >
       </div>
       <p v-if="error" role="alert" class="app-table__notice">
         {{ error }}
@@ -38,33 +60,27 @@
           >从头阅读</el-button
         >
       </p>
-      <div v-if="loading && !data" class="app-loading-state" role="status">
-        {{ editionId ? '正在读取正文…' : '正在查找可读版本…' }}
+      <div v-if="loading && !current" class="app-loading-state book-reader__status" role="status">
+        {{ editionId || hasLocalBook || importing ? '正在读取正文…' : '正在查找可读版本…' }}
       </div>
       <article
-        v-if="data"
+        v-if="data || localBook"
         ref="textElement"
         class="book-reader__text"
         tabindex="0"
         aria-label="图书正文"
         :aria-busy="loading"
       >
-        {{ data.text }}
+        {{ localBook ? localBook.pages[localBook.page - 1] : data?.text }}
       </article>
-      <div v-else-if="!loading && !error" class="app-empty">
+      <div
+        v-else-if="!current && !loading && !error && reading"
+        class="app-empty book-reader__status"
+      >
         <h2 class="app-empty__title">
-          {{
-            reading?.edition
-              ? '找到公开版本'
-              : reading?.external
-                ? '通过来源平台阅读'
-                : '暂未找到可读版本'
-          }}
+          {{ reading?.external ? '可前往来源平台阅读' : '这本书暂无公开正文' }}
         </h2>
-        <p v-if="reading?.edition" class="app-empty__description">
-          可阅读维基文库的《{{ reading.edition.title }}》。该版本独立于检索到的出版版次。
-        </p>
-        <p v-else class="app-empty__description">
+        <p class="app-empty__description">
           {{
             reading?.external
               ? '可用的正文、试读页数及借阅规则由来源平台提供。'
@@ -72,7 +88,19 @@
           }}
         </p>
       </div>
-      <p v-if="data && reading?.edition" class="app-form-help">
+      <div v-if="canImport && !current && (!editionId || error || importing)" class="app-toolbar">
+        <span class="app-form-help">TXT ≤ {{ fileLimits.TXT }} MB</span>
+        <el-button type="primary" :loading="importing" @click="fileInput?.click()"
+          >选择文件</el-button
+        >
+      </div>
+      <p v-if="localNotice" class="app-table__notice" role="alert">{{ localNotice }}</p>
+      <p v-if="localBook" class="app-form-help" role="status">
+        {{
+          canEdit ? '文件和页码仅保存在当前浏览器，请保留原文件。' : '只读模式，翻页不会保存进度。'
+        }}
+      </p>
+      <p v-if="data && editionId !== book?.id" class="app-form-help">
         当前阅读 {{ data.title }} 的维基文库版。
       </p>
       <p v-if="data" class="app-form-help" role="status">
@@ -82,18 +110,18 @@
     </div>
     <template #footer>
       <div class="app-toolbar book-reader__footer">
-        <div v-if="data" class="app-toolbar book-reader__pagination" aria-label="阅读翻页">
+        <div v-if="current" class="app-toolbar book-reader__pagination" aria-label="阅读翻页">
           <el-tooltip content="上一页或上一章" :trigger-keys="[]">
             <span
               ><el-button
                 class="app-icon-button"
                 :icon="ArrowLeft"
                 aria-label="阅读上一页"
-                :disabled="loading || (data.page <= 1 && chapterIndex <= 0)"
+                :disabled="loading || (current.page <= 1 && chapterIndex <= 0)"
                 @click="turn(-1)"
             /></span>
           </el-tooltip>
-          <span>第 {{ data.page }} / {{ data.totalPages }} 页</span>
+          <span>第 {{ current.page }} / {{ current.totalPages }} 页</span>
           <el-tooltip content="下一页或下一章" :trigger-keys="[]">
             <span
               ><el-button
@@ -102,19 +130,13 @@
                 aria-label="阅读下一页"
                 :disabled="
                   loading ||
-                  (data.page >= data.totalPages && chapterIndex >= data.chapters.length - 1)
+                  (current.page >= current.totalPages &&
+                    (!data || chapterIndex >= data.chapters.length - 1))
                 "
                 @click="turn(1)"
             /></span>
           </el-tooltip>
         </div>
-        <el-button
-          v-if="reading?.edition && !editionId"
-          type="primary"
-          @click="openEdition(reading.edition.id)"
-        >
-          阅读维基文库版
-        </el-button>
         <el-button
           v-if="reading?.external"
           type="primary"
@@ -130,7 +152,8 @@
   </el-dialog>
 </template>
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { ElMessageBox } from 'element-plus';
 import { ArrowLeft, ArrowRight } from '@element-plus/icons-vue';
 import {
   bookReading,
@@ -141,17 +164,43 @@ import {
   type BookReading,
 } from '@/api/books';
 import { getErrorMessage } from '@/utils/errors';
+import { getCurrentUser } from '@/utils/auth';
+import { useFeatureAccess } from '@/utils/featureAccess';
+import {
+  fileLimits,
+  getLocalBook,
+  importLocalBook,
+  removeLocalBook,
+  setLocalPage,
+  type LocalBook,
+  type LocalFormat,
+} from './localBooks';
 const props = defineProps<{
   visible: boolean;
   book: Book | null;
+  hasLocalBook: boolean;
   progress: BookProgress | null;
   progressMessage: string;
 }>();
-const emit = defineEmits<{ 'update:visible': [value: boolean]; progress: [value: BookProgress] }>();
+const emit = defineEmits<{
+  'update:visible': [value: boolean];
+  progress: [value: BookProgress];
+  'local-change': [book: Book, format: LocalFormat | null];
+}>();
+const { canEdit } = useFeatureAccess('series');
+const userId = getCurrentUser()?.id;
+const localBook = shallowRef<LocalBook>();
+const canImport = computed(
+  () => canEdit.value && userId && !props.hasLocalBook && !localBook.value,
+);
+const fileInput = ref<HTMLInputElement>();
+const importing = ref(false);
+const localNotice = ref('');
 const data = ref<BookContent | null>(null),
   loading = ref(false),
   error = ref('');
 const reading = ref<BookReading | null>(null);
+const current = computed(() => localBook.value || data.value);
 const editionId = ref('');
 const textElement = ref<HTMLElement>();
 let controller: AbortController | undefined;
@@ -160,8 +209,8 @@ const chapterIndex = computed(() => data.value?.chapters.indexOf(data.value.chap
 const originalUrl = computed(
   () =>
     data.value?.url ||
-    (editionId.value && reading.value?.edition
-      ? 'https://zh.wikisource.org/?curid=' + reading.value.edition.id.split(':')[1]
+    (editionId.value
+      ? 'https://zh.wikisource.org/?curid=' + editionId.value.split(':')[1]
       : props.book?.url),
 );
 
@@ -182,29 +231,108 @@ async function start() {
   if (!book || !props.visible) return;
   controller?.abort();
   data.value = null;
+  localBook.value = undefined;
+  localNotice.value = '';
+  importing.value = false;
   reading.value = null;
   editionId.value = '';
-  if (book.readable) {
-    await openEdition(book.id);
-    return;
-  }
+  error.value = '';
+  loading.value = false;
   const request = new AbortController();
   controller = request;
   loading.value = true;
-  error.value = '';
   try {
+    if (userId && props.hasLocalBook) {
+      const local = await getLocalBook(userId, book.id, request.signal);
+      if (request.signal.aborted) return;
+      if (local) {
+        localBook.value = local;
+        return;
+      }
+      emit('local-change', book, null);
+    }
+    const directId = props.progress?.editionId || (book.readable ? book.id : book.publicEditionId);
+    if (directId) {
+      await openEdition(directId);
+      return;
+    }
     const options = await bookReading(book.id, request.signal);
     if (request.signal.aborted) return;
     reading.value = options;
-    if (options.edition && props.progress?.editionId === options.edition.id) {
+    if (options.edition) {
       await openEdition(options.edition.id);
-    } else if (!options.edition && !options.external && options.lookupFailed) {
+    } else if (!options.external && options.lookupFailed) {
       error.value = '阅读来源暂时不可用，请重试或打开图书来源页。';
     }
   } catch (e) {
     if (!request.signal.aborted) error.value = getErrorMessage(e, '暂时无法查找可读版本');
   } finally {
     if (controller === request) loading.value = false;
+  }
+}
+
+function chooseFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (file) void importFile(file);
+}
+async function importFile(file: File) {
+  const book = props.book;
+  if (!canImport.value || !userId || !book || !props.visible || importing.value) return;
+  const request = new AbortController();
+  controller?.abort();
+  controller = request;
+  const interrupted = loading.value;
+  importing.value = loading.value = true;
+  localNotice.value = '';
+  try {
+    const local = await importLocalBook(userId, book.id, file, request.signal);
+    emit('local-change', book, local.format);
+    if (request.signal.aborted) return;
+    error.value = '';
+    localBook.value = local;
+    data.value = reading.value = null;
+    editionId.value = '';
+  } catch (e) {
+    if (!request.signal.aborted) {
+      request.abort();
+      if (interrupted) void start();
+      localNotice.value = getErrorMessage(e, '导入失败，请重新选择文件。');
+    }
+  } finally {
+    if (controller === request) importing.value = loading.value = false;
+  }
+}
+
+async function removeFile() {
+  const book = props.book;
+  const format = localBook.value?.format;
+  if (!book || !userId || !format || !canEdit.value) return;
+  try {
+    await ElMessageBox.confirm(
+      `移除本机的 ${format} 和页码？书架状态和原文件会保留。`,
+      '移除本机 ' + format,
+      {
+        type: 'warning',
+        confirmButtonText: '移除',
+        cancelButtonText: '取消',
+      },
+    );
+  } catch {
+    return;
+  }
+  if (!props.visible || book.id !== props.book?.id || !canEdit.value) return;
+  const request = controller;
+  loading.value = true;
+  try {
+    await removeLocalBook(userId, book.id);
+    emit('local-change', book, null);
+    if (request && !request.signal.aborted) void start();
+  } catch (e) {
+    if (request?.signal.aborted) return;
+    loading.value = false;
+    localNotice.value = getErrorMessage(e, '移除本机文件失败。');
   }
 }
 
@@ -242,6 +370,19 @@ function retry() {
   else void start();
 }
 function turn(direction: number) {
+  if (localBook.value && props.book && userId && !loading.value) {
+    const page = localBook.value.page + direction;
+    if (page < 1 || page > localBook.value.totalPages) return;
+    const updated = { ...localBook.value, page };
+    localBook.value = updated;
+    textElement.value?.scrollTo({ top: 0 });
+    if (canEdit.value) {
+      void setLocalPage(userId, props.book.id, page).catch(() => {
+        if (updated === localBook.value) localNotice.value = '本机页码保存失败。';
+      });
+    }
+    return;
+  }
   if (!data.value || loading.value) return;
   const value = data.value,
     page = value.page + direction;
@@ -256,6 +397,7 @@ watch(
   () => {
     controller?.abort();
     if (props.visible && props.book) void start();
+    else localBook.value = undefined;
   },
 );
 onBeforeUnmount(() => controller?.abort());
@@ -271,6 +413,18 @@ onBeforeUnmount(() => controller?.abort());
   flex: 1;
   min-width: 120px;
   max-width: 520px;
+}
+.book-reader__filename {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.book-reader__status {
+  min-height: 0;
+  gap: var(--app-space-1);
+  padding: var(--app-space-3) 0;
 }
 .book-reader__text {
   min-height: 120px;
@@ -288,8 +442,20 @@ onBeforeUnmount(() => controller?.abort());
 }
 .book-reader__pagination {
   justify-content: center;
+  margin-right: auto;
 }
 .book-reader__footer {
   width: 100%;
+  justify-content: flex-end;
+}
+@media (max-width: 540px) {
+  .book-reader__toolbar {
+    gap: var(--app-space-1);
+  }
+}
+@media (max-height: 480px) {
+  .book-reader {
+    gap: var(--app-space-2);
+  }
 }
 </style>

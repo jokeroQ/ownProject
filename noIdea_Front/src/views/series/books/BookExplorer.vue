@@ -27,7 +27,7 @@
           @compositionend="composing = false"
         >
           <el-input
-            v-model="keyword"
+            v-model="keywords[scope]"
             :prefix-icon="Search"
             :placeholder="
               scope === 'shelf' ? '搜索书架中的书名、作者' : '搜索书名，外文书可输入原文名'
@@ -37,7 +37,11 @@
             clearable
             @clear="search"
           />
-          <el-button type="primary" :icon="Search" native-type="submit" :loading="loading"
+          <el-button
+            type="primary"
+            :icon="Search"
+            native-type="submit"
+            :loading="loading && keywords[scope].trim() === submittedKeyword"
             >检索</el-button
           >
         </form>
@@ -64,7 +68,9 @@
         </button>
       </nav>
     </section>
-    <p class="book-notice">点击「阅读入口」可查看公开版本、试读或借阅。评分按来源展示。</p>
+    <p v-if="scope === 'discover'" class="book-notice">
+      优先展示可在线阅读的图书。<template v-if="canEdit">可在阅读窗口选择本机 TXT 文件。</template>
+    </p>
     <p v-if="statusError" class="app-table__notice" role="alert">
       {{ statusError }}
       <el-button text :loading="statusLoading" @click="loadStatus">重试书架</el-button>
@@ -119,9 +125,7 @@
               :disabled="statusLoading"
               :aria-label="`阅读 ${book.title}`"
               @click="openReader(book)"
-              >{{
-                states[book.id]?.progress ? '继续阅读' : book.readable ? '在线阅读' : '阅读入口'
-              }}</el-button
+              >{{ readingLabel(book) }}</el-button
             >
           </div>
           <BookActions
@@ -148,6 +152,9 @@
               : '试试其他书名、原文名称或来源。公开正文主要收录经典作品。'
           }}
         </p>
+        <el-button v-if="scope === 'shelf' && submittedKeyword" text @click="chooseList(list)"
+          >清空书架搜索</el-button
+        >
       </div>
     </div>
     <div v-if="items.length || page > 1" class="app-table-pagination">
@@ -207,7 +214,7 @@
       </div>
       <template #footer>
         <template v-if="selected">
-          <el-button v-if="!selected.readable" @click="findPublic(selected)"
+          <el-button v-if="!hasText(selected)" @click="findPublic(selected)"
             >查找公开版本</el-button
           >
           <el-button tag="a" :href="selected.url" target="_blank" rel="noopener noreferrer"
@@ -218,7 +225,7 @@
             :icon="Reading"
             :disabled="statusLoading"
             @click="openReader(selected)"
-            >{{ selected.readable ? '在线阅读' : '阅读入口' }}</el-button
+            >{{ readingLabel(selected) }}</el-button
           >
         </template>
       </template>
@@ -226,9 +233,11 @@
     <BookReader
       v-model:visible="readerVisible"
       :book="readerBook"
+      :has-local-book="Boolean(readerBook && localBooks.has(readerBook.id))"
       :progress="readerBook ? states[readerBook.id]?.progress || null : null"
       :progress-message="progressMessage"
       @progress="saveProgress"
+      @local-change="updateLocalBook"
     />
   </section>
 </template>
@@ -253,10 +262,14 @@ import {
   type ReadStatus,
 } from '@/api/books';
 import { getErrorMessage } from '@/utils/errors';
+import { getCurrentUser } from '@/utils/auth';
 import { useFeatureAccess } from '@/utils/featureAccess';
 import SeriesPoster from '../SeriesPoster.vue';
 import BookActions from './BookActions.vue';
 import BookReader from './BookReader.vue';
+import { listLocalBooks, removeLocalBook, type LocalFormat } from './localBooks';
+const userId = getCurrentUser()?.id;
+const localBooks = ref(new Map<string, LocalFormat>());
 const route = useRoute(),
   router = useRouter(),
   { canEdit } = useFeatureAccess('series');
@@ -267,9 +280,11 @@ const lists: { value: BookList; label: string }[] = [
   { value: 'read', label: '已读' },
 ];
 const scope = ref<'discover' | 'shelf'>(route.query.bookView === 'shelf' ? 'shelf' : 'discover');
-const keyword = ref(
-  typeof route.query.bookKeyword === 'string' ? route.query.bookKeyword.slice(0, 80) : '',
-);
+const keywords = reactive({ discover: '', shelf: '' });
+if (typeof route.query.bookKeyword === 'string') {
+  keywords[scope.value] = route.query.bookKeyword.slice(0, 80);
+}
+const submittedKeyword = ref(keywords[scope.value].trim());
 const source = ref(
   ['douban', 'openlibrary', 'wikisource'].includes(String(route.query.bookSource))
     ? String(route.query.bookSource)
@@ -300,9 +315,10 @@ let controller: AbortController | undefined,
   statusController: AbortController | undefined,
   active = true;
 const composing = ref(false);
-const items = computed(() =>
-  scope.value === 'shelf' ? shelf.value?.items || [] : result.value?.items || [],
-);
+const items = computed(() => {
+  if (scope.value === 'shelf') return shelf.value?.items || [];
+  return [...(result.value?.items || [])].sort((a, b) => Number(hasText(b)) - Number(hasText(a)));
+});
 const hasMore = computed(() =>
   scope.value === 'shelf' ? shelf.value?.hasMore : result.value?.hasMore,
 );
@@ -324,7 +340,7 @@ function remember() {
       ...route.query,
       view: 'books',
       bookView: scope.value,
-      bookKeyword: keyword.value || undefined,
+      bookKeyword: submittedKeyword.value || undefined,
       bookSource: source.value,
       bookList: list.value,
       bookPage: String(page.value),
@@ -341,7 +357,7 @@ async function load() {
   try {
     if (scope.value === 'shelf') {
       const data = await bookShelf(
-        { keyword: keyword.value.trim(), list: list.value, page: page.value },
+        { keyword: submittedKeyword.value, list: list.value, page: page.value },
         request.signal,
       );
       if (!request.signal.aborted) {
@@ -354,7 +370,7 @@ async function load() {
       }
     } else {
       const data = await searchBooks(
-        { keyword: keyword.value.trim(), source: source.value, page: page.value },
+        { keyword: submittedKeyword.value, source: source.value, page: page.value },
         request.signal,
       );
       if (!request.signal.aborted) {
@@ -379,8 +395,12 @@ async function loadStatus() {
   statusLoading.value = true;
   statusError.value = '';
   try {
-    const data = await bookStatus(request.signal);
+    const [data, formats] = await Promise.all([
+      bookStatus(request.signal),
+      userId ? listLocalBooks(userId).catch(() => undefined) : undefined,
+    ]);
     if (!request.signal.aborted) {
+      if (formats) localBooks.value = formats;
       for (const key of Object.keys(states)) delete states[key];
       for (const entry of data.entries) states[entry.id] = entry;
     }
@@ -393,15 +413,18 @@ async function loadStatus() {
 }
 function search() {
   if (composing.value) return;
+  submittedKeyword.value = keywords[scope.value].trim();
   page.value = 1;
   void load();
 }
 function chooseScope(value: 'discover' | 'shelf') {
   scope.value = value;
-  search();
+  if (value === 'shelf') chooseList('all');
+  else search();
 }
 function chooseList(value: BookList) {
   list.value = value;
+  keywords.shelf = '';
   search();
 }
 function turn(direction: number) {
@@ -415,6 +438,20 @@ function rating(book: Book) {
       ? '评分待获取 · 打开详情查看'
       : '暂无评分'
     : `${book.sourceLabel} ${book.score.toFixed(1)} / ${book.scoreMax}`;
+}
+function hasText(book: Book) {
+  return Boolean(
+    book.readable ||
+      book.publicEditionId ||
+      states[book.id]?.progress ||
+      localBooks.value.has(book.id),
+  );
+}
+function readingLabel(book: Book) {
+  const format = localBooks.value.get(book.id);
+  if (format) return '继续阅读 ' + format;
+  if (states[book.id]?.progress) return '继续阅读';
+  return hasText(book) ? '在线阅读' : canEdit.value ? '查找版本 / 导入' : '查找版本';
 }
 function save(book: Book, patch: { readStatus?: ReadStatus; progress?: BookProgress }) {
   if (!active || !canEdit.value || statusLoading.value || statusError.value) return;
@@ -456,7 +493,7 @@ async function toggle(book: Book) {
   }
   try {
     await ElMessageBox.confirm(
-      `将《${book.title}》移出书架？该书的阅读状态和已保存进度也会删除。`,
+      `将《${book.title}》移出书架？阅读状态、进度${localBooks.value.has(book.id) ? '和本机文件副本' : ''}也会删除。`,
       '移出书架',
       { type: 'warning', confirmButtonText: '移出', cancelButtonText: '取消' },
     );
@@ -469,6 +506,14 @@ async function toggle(book: Book) {
   busy.add(book.id);
   try {
     await removeBook(book.id, request.signal);
+    if (userId && localBooks.value.has(book.id)) {
+      try {
+        await removeLocalBook(userId, book.id);
+        localBooks.value.delete(book.id);
+      } catch (e) {
+        ElMessage.warning(getErrorMessage(e, '书架已更新，本机文件未能移除'));
+      }
+    }
     if (active) {
       delete states[book.id];
       delete saveErrors[book.id];
@@ -525,7 +570,7 @@ watch(detailVisible, (visible) => {
 });
 function findPublic(book: Book) {
   detailVisible.value = false;
-  keyword.value = book.title.slice(0, 80);
+  keywords.discover = book.title.slice(0, 80);
   source.value = 'wikisource';
   scope.value = 'discover';
   search();
@@ -560,6 +605,16 @@ function openPendingReader() {
 }
 function saveProgress(progress: BookProgress) {
   if (readerBook.value) save(readerBook.value, { progress });
+}
+function updateLocalBook(book: Book, format: LocalFormat | null) {
+  if (!format) {
+    localBooks.value.delete(book.id);
+    return;
+  }
+  localBooks.value.set(book.id, format);
+  const status = states[book.id]?.readStatus;
+  if (statusError.value) ElMessage.warning('已保存到本机，书架暂不可用，请稍后手动加入书架。');
+  else if (!status || status === 'want') save(book, { readStatus: 'reading' });
 }
 function reload() {
   void loadStatus();

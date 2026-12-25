@@ -11,8 +11,11 @@ const content = node => node.type === 'text' ? node.data : ['script', 'style', '
 const one = (node, predicate) => all(node, predicate)[0];
 const numeric = value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : null;
 const PAGE_SIZE = 20;
-const WATER_MARGIN_INDEX = 'wikisource:101364';
-const WATER_MARGIN_EDITION = 'wikisource:101371';
+// Keep the original shelf key when a version index needs a specific text for reading.
+const PUBLIC_EDITIONS = new Map([
+  ['wikisource:101364', { id: 'wikisource:101371', index: '水滸傳', title: '水滸傳 (120回本)' }],
+  ['wikisource:11062697', { id: 'wikisource:7534', index: '史記', title: '史記 (維基文庫點校本)' }],
+]);
 const titleQuery = title => `title:"${title.replace(/["\\]/g, ' ')}"`;
 
 function validateId(id) {
@@ -61,7 +64,15 @@ function request(url, { signal, timeoutMs = 10000 } = {}) {
     const req = https.get(url, { signal: controller.signal, agent: proxy ? new HttpsProxyAgent(proxy) : false,
       headers: { 'User-Agent': 'NoIdeaBooks/1.0 (personal book discovery)', 'Accept-Encoding': 'identity', Accept: 'application/json,text/html', Referer: `https://${parsed.hostname}/` } }, res => {
       res.on('error', reject);
-      if (res.statusCode !== 200 || Number(res.headers['content-length']) > 3 * 1024 * 1024) { res.destroy(); reject(fail('图书来源暂时不可用', 502)); return; }
+      if (res.statusCode !== 200 || Number(res.headers['content-length']) > 3 * 1024 * 1024) {
+        res.destroy();
+        if (res.statusCode === 429) {
+          reject(fail('图书来源暂时限制访问，请稍后重试。', 429));
+          return;
+        }
+        reject(Object.assign(fail('图书来源暂时不可用', 502), { upstreamStatus: res.statusCode }));
+        return;
+      }
       const chunks = []; let size = 0;
       res.on('data', chunk => { size += chunk.length; if (size > 3 * 1024 * 1024) req.destroy(fail('图书内容过大，请前往来源阅读', 502)); else chunks.push(chunk); });
       res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
@@ -112,7 +123,17 @@ function parseWikiPage(data) {
     return /^(?:p|div|h[1-6]|li|tr|table|dl|dd|blockquote|section)$/.test(node.name || '') ? '\n' + text + '\n' : text;
   };
   const root = parsed.title.split('/')[0];
-  const chapters = [...new Set((parsed.links || []).filter(link => link.ns === 0 && Object.hasOwn(link, 'exists') && typeof link['*'] === 'string' && link['*'].startsWith(root + '/') && link['*'].length <= 180).map(link => link['*']))].slice(0, 500);
+  const linked = new Set((parsed.links || []).filter(link => link.ns === 0 && Object.hasOwn(link, 'exists')
+    && typeof link['*'] === 'string' && link['*'].length <= 180 && link['*'] !== parsed.title).map(link => link['*']));
+  let chapters = [...linked].filter(title => title.startsWith(root + '/'));
+  // Anthologies such as 吶喊 link to standalone works in the table of contents.
+  if (!chapters.length) {
+    const summary = one(document, node => cls(node, 'ws-summary'));
+    const titles = all(summary || {}, node => node.name === 'a' && node.attribs?.href?.startsWith('/wiki/'))
+      .map(node => node.attribs.title).filter(title => linked.has(title));
+    chapters = [...new Set(titles)];
+  }
+  chapters = chapters.slice(0, 500);
   return { title: parsed.title, text: plain(document).replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(), chapters };
 }
 
@@ -124,6 +145,23 @@ function firstNarrativeChapter(root) {
 
 function titleKey(title) {
   return clean(title, 250).normalize('NFKC').toLowerCase().replace(/^[《〈]|[》〉]$/g, '').trim();
+}
+
+// Keep subtitles and volume numbers that identify a different work. Only drop packaging.
+function publicTitle(value) {
+  const title = clean(value, 180).replace(/\|/g, ' ');
+  return title.replace(/^《(.+)》$/, '$1')
+    .replace(/\s*[（(](?:套装|套裝)?(?:全|共)?(?:[0-9０-９一二两兩三四五六七八九十百]+|上中?下)[册冊卷部本][）)]$/, '')
+    .replace(/^[《〈]|[》〉]$/g, '').trim() || title;
+}
+
+function editionQuery(title) {
+  return { formatversion: '2', redirects: '1', converttitles: '1', titles: title, prop: 'pageprops', ppprop: 'disambiguation' };
+}
+
+function editionPage(pages) {
+  return pages?.find(row => row.ns === 0 && Number.isSafeInteger(row.pageid) && row.pageid > 0
+    && (PUBLIC_EDITIONS.has('wikisource:' + row.pageid) || !Object.hasOwn(row.pageprops || {}, 'disambiguation')));
 }
 
 function openLibraryLink(row) {
@@ -151,7 +189,16 @@ function createBookCatalog({ fetchText = request, clock = () => Date.now() } = {
     while (cache.size > 100 || cacheBytes > 16 * 1024 * 1024) { const key = cache.keys().next().value; cacheBytes -= cache.get(key).bytes; cache.delete(key); }
     return value;
   }
-  const json = async (url, signal) => JSON.parse(await fetchText(url, { signal }));
+  async function json(url, signal) {
+    const started = Date.now();
+    try {
+      return JSON.parse(await fetchText(url, { signal }));
+    } catch (error) {
+      const remaining = 10000 - (Date.now() - started);
+      if (signal?.aborted || remaining < 1000 || ![502, 503, 504].includes(error.upstreamStatus)) throw error;
+      return JSON.parse(await fetchText(url, { signal, timeoutMs: remaining }));
+    }
+  }
   async function sourceSearch(source, query, signal) {
     if (source === 'douban') {
       if (query.keyword) {
@@ -174,31 +221,47 @@ function createBookCatalog({ fetchText = request, clock = () => Date.now() } = {
         cover: Number.isSafeInteger(row.cover_i) && row.cover_i > 0 ? `https://covers.openlibrary.org/b/id/${row.cover_i}-M.jpg` : '', score: row.ratings_average, ratingCount: row.ratings_count })), hasMore: query.page * PAGE_SIZE < data.numFound };
     }
     if (!query.keyword && query.page > 1) return { items: [], hasMore: false };
+    const title = publicTitle(query.keyword);
+    const exact = title && query.page === 1 && !/[#<>\[\]{}]/.test(title);
     const parameters = query.keyword
       ? {
-          action: 'query', list: 'search', srsearch: `intitle:"${query.keyword.replace(/["\\]/g, ' ')}"`,
+          action: 'query', list: 'search', srsearch: `intitle:"${title.replace(/["\\]/g, ' ')}"`,
+          ...(exact ? editionQuery(title) : {}),
           srnamespace: '0', srlimit: String(PAGE_SIZE), sroffset: String((query.page - 1) * PAGE_SIZE), srprop: 'snippet',
         }
       : { action: 'query', formatversion: '2', redirects: '1', titles: '三國演義|紅樓夢|西遊記|水滸傳' };
     const data = await json(wikiUrl(parameters), signal);
     const rows = query.keyword ? data.query?.search : data.query?.pages;
     if (!Array.isArray(rows)) throw new Error('invalid public text search');
-    const items = rows.filter(row => Number.isSafeInteger(row.pageid) && row.pageid > 0).map(row => normalize({
+    const match = exact && editionPage(data.query.pages);
+    const candidates = match ? [{ ...rows.find(row => row.pageid === match.pageid), ...match }, ...rows.filter(row => row.pageid !== match.pageid)] : rows;
+    const items = candidates.filter(row => Number.isSafeInteger(row.pageid) && row.pageid > 0
+      && (!query.keyword || row.title === title || !/(?:判决书|裁定书|判決書|裁定書)$/.test(row.title))).map(row => normalize({
       id: 'wikisource:' + row.pageid,
       title: row.title,
       summary: row.snippet ? content(parseDocument(row.snippet)) : '',
     }));
-    return { items, hasMore: Boolean(data.continue) };
+    return { items, hasMore: Boolean(data.continue), exactId: match ? 'wikisource:' + match.pageid : null };
   }
   async function search(input, signal) {
     const query = validateQuery(input), sources = query.source === 'all' ? Object.keys(SOURCES) : [query.source];
     const results = await Promise.all(sources.map(async source => {
-      try { return { source, label: SOURCES[source], state: 'ok', ...await cached('search:' + source + ':' + JSON.stringify(query), () => sourceSearch(source, query, signal)) }; }
+      try { return { source, label: SOURCES[source], state: 'ok', ...await cached('search:' + source + ':' + query.page + ':' + query.keyword, () => sourceSearch(source, query, signal)) }; }
       catch (error) { if (signal?.aborted) throw error; return { source, label: SOURCES[source], state: 'unavailable', items: [], hasMore: false }; }
     }));
     const items = [];
     for (let index = 0; index < Math.max(0, ...results.map(row => row.items.length)); index++) for (const row of results) if (row.items[index]) items.push(row.items[index]);
-    return { items, sources: results.map(({ items: _items, hasMore: _more, ...row }) => row), page: query.page, hasMore: query.page < 50 && results.some(row => row.hasMore), unavailable: results.every(row => row.state === 'unavailable') };
+    const exactId = results.find(row => row.source === 'wikisource')?.exactId;
+    // Attach the verified exact edition to matching catalog cards without mutating cached source results.
+    if (exactId) {
+      const title = publicTitle(query.keyword);
+      for (const [index, item] of items.entries()) {
+        if (!item.readable && publicTitle(item.title) === title) items[index] = { ...item, publicEditionId: exactId };
+      }
+    }
+    const priority = item => item.id === exactId ? 2 : Number(Boolean(item.readable || item.publicEditionId));
+    items.sort((a, b) => priority(b) - priority(a));
+    return { items, sources: results.map(({ source, label, state }) => ({ source, label, state })), page: query.page, hasMore: query.page < 50 && results.some(row => row.hasMore), unavailable: results.every(row => row.state === 'unavailable') };
   }
   async function detail(id, signal) {
     validateId(id);
@@ -209,7 +272,7 @@ function createBookCatalog({ fetchText = request, clock = () => Date.now() } = {
         if (typeof data.title !== 'string') throw fail('图书详情暂不可读取', 502);
         return normalize({ id, title: data.title, summary: typeof data.description === 'string' ? data.description : data.description?.value });
       }
-      const page = await wiki(id, '', signal);
+      const page = await wiki(PUBLIC_EDITIONS.get(id)?.id || id, '', signal);
       return normalize({ id, title: page.title, summary: page.text.slice(0, 1200) });
     });
   }
@@ -217,18 +280,15 @@ function createBookCatalog({ fetchText = request, clock = () => Date.now() } = {
     return cached('wiki:' + id + ':' + chapter, async () => parseWikiPage(await json(wikiUrl({ action: 'parse', ...(chapter ? { page: chapter } : { pageid: id.split(':')[1] }), prop: 'text|links', disableeditsection: '1' }), signal)), 60 * 60 * 1000);
   }
   async function publicEdition(book, signal) {
-    const title = clean(book.title, 180).replace(/^[《〈]|[》〉]$/g, '').trim();
+    const title = publicTitle(book.title);
     if (!/\p{Script=Han}/u.test(title)) return null;
     return cached('public-edition:' + title, async () => {
-      const data = await json(wikiUrl({
-        action: 'query', formatversion: '2', redirects: '1', converttitles: '1',
-        titles: title.replace(/\|/g, ' '), prop: 'pageprops', ppprop: 'disambiguation',
-      }), signal);
+      const data = await json(wikiUrl({ action: 'query', ...editionQuery(title) }), signal);
       if (!Array.isArray(data.query?.pages)) throw new Error('invalid public edition response');
-      const match = data.query.pages.find(row => row.ns === 0 && Number.isSafeInteger(row.pageid) && row.pageid > 0);
-      if (!match || (match.pageid !== 101364 && Object.hasOwn(match.pageprops || {}, 'disambiguation'))) return null;
+      const match = editionPage(data.query.pages);
+      if (!match) return null;
       const id = `wikisource:${match.pageid}`;
-      return { id, title: id === WATER_MARGIN_INDEX ? '水滸傳 (120回本)' : match.title };
+      return { id, title: PUBLIC_EDITIONS.get(id)?.title || match.title };
     });
   }
   async function officialReading(book, signal) {
@@ -262,11 +322,13 @@ function createBookCatalog({ fetchText = request, clock = () => Date.now() } = {
     if (!id.startsWith('wikisource:')) throw fail('该来源未提供公开正文，请前往来源页查看试读或借阅信息', 404);
     const chapter = query.chapter ?? '', page = Number(query.page ?? 1);
     if (typeof chapter !== 'string' || chapter.length > 180 || (query.page !== undefined && typeof query.page !== 'string') || !Number.isSafeInteger(page) || page < 1 || page > 2000) throw fail('阅读位置不正确');
-    const edition = id === WATER_MARGIN_INDEX ? WATER_MARGIN_EDITION : id;
+    const version = PUBLIC_EDITIONS.get(id);
+    const edition = version?.id || id;
     const root = await wiki(edition, '', signal);
     const firstChapter = firstNarrativeChapter(root);
-    const directory = !chapter || chapter === root.title || (id === WATER_MARGIN_INDEX && chapter === '水滸傳');
-    const chapterTitle = directory ? firstChapter || root.title : chapter;
+    const firstWork = root.chapters.find(title => !title.startsWith(root.title.split('/')[0] + '/'));
+    const directory = !chapter || chapter === root.title || chapter === version?.index;
+    const chapterTitle = directory ? firstChapter || (!chapter && firstWork) || root.title : chapter;
     if (chapterTitle !== root.title && !root.chapters.includes(chapterTitle)) throw fail('章节不属于当前图书');
     const section = chapterTitle === root.title ? root : await wiki(edition, chapterTitle, signal);
     if (!section.text) throw fail('此章节暂无正文，可前往维基文库查看原文', 404);
