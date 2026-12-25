@@ -90,6 +90,9 @@ module.exports = async ({ page, api, artifacts }) => {
   const saved = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/signatures'));
   await page.getByRole('button', { name: '保存签名', exact: true }).click();
   assert.equal((await saved).status(), 201);
+  await page.locator('[data-signature-preview]').first().waitFor();
+  assert.equal(await ink(), 0, 'A saved signature leaves a blank canvas');
+  await drawSignature();
   await page.locator('[data-signature-preview]').first().click();
   const preview = page.getByRole('dialog', { name: '签名预览' });
   await preview.getByRole('img', { name: '已保存的签名' }).waitFor();

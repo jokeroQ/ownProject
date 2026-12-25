@@ -315,11 +315,14 @@ watch([brushWidth, brushColor], ([width, color]) => {
   signaturePad.maxWidth = width;
   signaturePad.penColor = color;
 });
-function goClear() {
-  if (!canChangeCanvas.value) return;
+function resetCanvas() {
   signaturePad?.clear();
   undoneStrokes.value = [];
   syncStrokeState();
+}
+function goClear() {
+  if (!canChangeCanvas.value) return;
+  resetCanvas();
   status.value = '画布已清空';
 }
 
@@ -354,7 +357,8 @@ async function goSave() {
     const saved = await createSignature(image);
     if (!disposed) {
       savedSignature.value = saved;
-      status.value = '签名已保存';
+      resetCanvas();
+      status.value = '签名已保存，画布已清空';
     }
   } catch (error) {
     if (!disposed) {

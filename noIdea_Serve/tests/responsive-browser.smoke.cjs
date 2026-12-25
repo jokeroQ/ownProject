@@ -370,6 +370,22 @@ async function main() {
         assert.ok(Math.abs(backing.width - backing.client * backing.dpr) <= 3, 'Canvas backing resolution should match its displayed size');
         const save = page.locator('[data-signature-save]');
         await reachable(save, 'save signature action');
+        if (verifyBrush) {
+          await undo.click();
+          const draftInk = await ink();
+          assert.ok(draftInk > 20 && await redo.isEnabled());
+          await page.route(api + '/signatures', route => route.fulfill({
+            status: 500, headers: { 'Access-Control-Allow-Origin': '*' },
+            json: { status: 500, message: '签名暂时无法保存' },
+          }), { times: 1 });
+          await save.click();
+          const failure = page.getByRole('dialog', { name: '请求失败', exact: true });
+          await failure.getByText('签名暂时无法保存', { exact: true }).waitFor();
+          await failure.getByRole('button', { name: '知道了', exact: true }).click();
+          await failure.waitFor({ state: 'hidden' });
+          assert.equal(await ink(), draftInk, 'Failed save must keep the original ink');
+          assert.ok(await undo.isEnabled() && await redo.isEnabled(), 'Failed save must preserve stroke history');
+        }
         const stored = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/signatures'));
         await save.click();
         const storedResponse = await stored;
@@ -377,6 +393,12 @@ async function main() {
         const { data: record } = await storedResponse.json();
         assert.match(record.name, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
         const historyRow = page.locator(`[data-signature-id="${record.id}"]`);
+        await historyRow.waitFor();
+        assert.equal(await ink(), 0, 'Saving must clear the canvas');
+        assert.ok(await undo.isDisabled() && await redo.isDisabled(), 'Saving must reset stroke history');
+        await screenshot(page, currentCase + '-saved');
+        await drawHorizontal(0.5);
+        assert.ok(await ink(verifyBrush) > 20, 'The next signature uses the existing brush');
         const preview = historyRow.locator('[data-signature-preview]');
         const originalImage = page.waitForResponse(response => response.request().method() === 'GET' &&
           response.url().endsWith(`/signatures/${record.id}/image`));
@@ -398,6 +420,8 @@ async function main() {
         await captureLayout(page, 'signature-preview'); await screenshot(page, currentCase + '-preview');
         if (size === sizes[0]) {
           const png = await pngResponse.body();
+          const { channels } = await require('sharp')(png).stats();
+          assert.ok(channels[0].min < 150, 'The saved PNG must contain the original ink');
           const [download] = await Promise.all([page.waitForEvent('download'), downloadImage.click()]);
           assert.equal(download.suggestedFilename(), `签名-${record.name.replaceAll(':', '-')}.png`);
           assert.deepEqual(fs.readFileSync(await download.path()), png, 'Download must retain the PNG bytes');
